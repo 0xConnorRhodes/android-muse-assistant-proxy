@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Shared helpers for android-e2e scenario scripts (scripts/android-e2e/<app>/*.sh).
+#
+# The android-e2e harness sets ANDROID_SERIAL and E2E_OUT before running a
+# scenario; source this file from your scenario to get the helpers:
+#
+#   . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+#
+# Deterministic checks only — the dump (uiautomator XML) owns "is X on
+# screen"; screenshots + the optional --vision pass own "does it look right".
+set -euo pipefail
+
+: "${ANDROID_SERIAL:?must be set by android-e2e}"
+: "${E2E_OUT:?must be set by android-e2e}"
+E2E_PKG="${E2E_PKG:-}"
+
+adb_e() { adb -s "$ANDROID_SERIAL" "$@"; }
+
+# Raw UI XML on stdout. Dumps to a file on the device first: uiautomator's
+# "dumped to:" status line would otherwise pollute /dev/tty output.
+# The old file is removed BEFORE dumping and the result retried: a focused
+# text field's blinking cursor (and other periodic accessibility events) can
+# keep uiautomator from reaching an idle state — on such a failure the old
+# file would be cat'd back as seemingly-fresh stale XML (the source of
+# phantom "node not found" / "still on screen" failures).
+# The dump lands in /data/local/tmp, not /sdcard: dumping to /sdcard
+# intermittently produced truncated trees (folders missing from large
+# listings) and the file itself shows up in DocumentsUI folder listings.
+e2e_dump() {
+    local out i
+    for i in 1 2 3; do
+        adb_e shell "rm -f /data/local/tmp/e2e_dump.xml" >/dev/null 2>&1
+        if out=$(adb_e shell "uiautomator dump /data/local/tmp/e2e_dump.xml >/dev/null 2>&1; [ -f /data/local/tmp/e2e_dump.xml ] && cat /data/local/tmp/e2e_dump.xml"); then
+            if [ -n "$out" ]; then
+                printf '%s' "$out"
+                return 0
+            fi
+        fi
+        sleep 0.5
+    done
+    echo "e2e: uiautomator dump failed" >&2
+    return 1
+}
+
+# Substring match against every text/content-desc attribute value on screen.
+e2e_text_on_screen() { # SUBSTRING
+    e2e_dump | grep -oE '(text|content-desc)="[^"]*"' | cut -d'"' -f2 | grep -qF -- "$1"
+}
+
+# Wait until a node whose text or content-desc contains SUBSTRING shows up.
+e2e_wait_text() { # SUBSTRING [TIMEOUT_S]
+    local text="$1" timeout="${2:-20}" waited=0
+    while true; do
+        if e2e_text_on_screen "$text"; then return 0; fi
+        if [ "$waited" -ge "$timeout" ]; then
+            echo "e2e: timed out after ${timeout}s waiting for text: $text" >&2
+            e2e_dump | head -c 4000 >&2 || true
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+}
+
+e2e_assert_text() { # SUBSTRING — immediate check, no polling
+    e2e_text_on_screen "$1" || {
+        echo "e2e: assertion failed, text not on screen: $1" >&2
+        return 1
+    }
+}
+
+# Center of the node with text/content-desc == TARGET, printed as "x y".
+e2e_node_center() { # TARGET
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)):
+        continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+    sys.exit(0)
+sys.exit(f"node not found: {target}")
+'
+}
+
+# Bounds of the node with text/content-desc == TARGET, printed as "x1 y1 x2 y2".
+e2e_node_bounds() { # TARGET
+    e2e_dump | E2E_TARGET="$1" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+target = os.environ["E2E_TARGET"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)):
+        continue
+    bm = re.search(r"bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"", tag)
+    if not bm:
+        continue
+    print(" ".join(bm.groups()))
+    sys.exit(0)
+sys.exit(f"node not found: {target}")
+'
+}
+
+# Status bar height in px from the WindowManager insets source ("" if unknown).
+e2e_status_bar_height() {
+    adb_e shell dumpsys window 2>/dev/null \
+        | grep -m1 -oE 'type=statusBars frame=\[0,0\]\[[0-9]+,[0-9]+\]' \
+        | sed -E 's/.*\[0,0\]\[[0-9]+,([0-9]+)\]/\1/' | tr -d '\r'
+}
+
+# Deterministic "not hidden by system bars" check. uiautomator dumps a node
+# even when the status bar covers it (the audio_preamp v1 bug: the enable
+# switch sat at y=66 == the emulator's status bar bottom, and only dumb luck
+# kept the center-tap on the reachable half — taller status bars with camera
+# cutouts swallow the whole switch).
+e2e_assert_below_status_bar() { # TARGET
+    local target="$1" sb x1 y1 x2 y2
+    sb="$(e2e_status_bar_height)"; sb="${sb:-0}"
+    read -r x1 y1 x2 y2 <<< "$(e2e_node_bounds "$target")"
+    if [ "$sb" -gt 0 ] && [ "$y1" -lt "$sb" ]; then
+        echo "e2e: FAIL — '$target' top y=$y1 is under the status bar (h=$sb)" >&2
+        return 1
+    fi
+}
+
+# Assert a node's boolean attribute (checked/enabled/…) — attribute order in
+# the dump is not guaranteed, so extract the whole tag first.
+e2e_node_attr() { # TARGET ATTR -> prints value
+    e2e_dump | E2E_TARGET="$1" E2E_ATTR="$2" python3 -c '
+import os, re, sys
+xml = sys.stdin.read()
+target, attr = os.environ["E2E_TARGET"], os.environ["E2E_ATTR"]
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r"text=\"([^\"]*)\"", tag)
+    dm = re.search(r"content-desc=\"([^\"]*)\"", tag)
+    if target not in (tm and tm.group(1), dm and dm.group(1)):
+        continue
+    am = re.search(attr + r"=\"([^\"]*)\"", tag)
+    if am:
+        print(am.group(1))
+        sys.exit(0)
+sys.exit(f"node not found: {target}")
+'
+}
+
+e2e_tap_text() { # TEXT — tap the center of the matching node
+    local center
+    center=$(e2e_node_center "$1")
+    adb_e shell input tap $center
+}
+
+e2e_launch() { # component (pkg/.Activity) or bare package
+    if [[ "$1" == */* ]]; then
+        adb_e shell am start -n "$1" >/dev/null
+    else
+        adb_e shell monkey -p "$1" -c android.intent.category.LAUNCHER 1 >/dev/null
+    fi
+}
+
+e2e_screenshot() { # NAME — PNG into $E2E_OUT
+    adb_e exec-out screencap -p > "$E2E_OUT/$1.png"
+}
