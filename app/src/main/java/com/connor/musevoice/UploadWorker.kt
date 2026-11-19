@@ -1,0 +1,129 @@
+package com.connor.musevoice
+
+import android.content.Context
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.TimeUnit
+
+/**
+ * Uploads one queued clip to POST /wear/voice on the middleware — the
+ * same endpoint the watch app uses, same token, no backend changes.
+ * The clip id goes up with the audio; the server dedupes on it, so a
+ * retry after an ambiguous failure can never post the same message
+ * twice.
+ *
+ * Result policy: 2xx deletes the clip (done). 4xx is permanent (bad
+ * token, oversized clip): fail without retrying. 5xx and network
+ * errors retry with backoff, capped at [MAX_ATTEMPTS]; the network
+ * constraint means WorkManager only runs an attempt when a network
+ * path exists.
+ *
+ * Failure UX (the one difference from the watch): every terminal
+ * failure — a 4xx or the retry cap — posts exactly ONE notification
+ * saying the voice message could not be sent. The clip stays on disk
+ * for diagnosis. Successful and merely-queued sends are silent.
+ */
+class UploadWorker(context: Context, params: WorkerParameters) :
+    CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val clipId = inputData.getString(KEY_CLIP_ID) ?: return Result.failure()
+        val file = ClipStore.fileFor(applicationContext, clipId)
+        if (!file.isFile) return Result.success() // already uploaded and deleted
+
+        val code = try {
+            postClip(file, clipId)
+        } catch (e: Exception) {
+            null
+        }
+        val decision = terminalResult(code, runAttemptCount + 1)
+        when (decision) {
+            Outcome.SUCCESS -> file.delete()
+            Outcome.FAILED -> SendFailureNotifier.notifySendFailed(applicationContext)
+            Outcome.RETRY -> Unit
+        }
+        return when (decision) {
+            Outcome.SUCCESS -> Result.success()
+            Outcome.FAILED -> Result.failure()
+            Outcome.RETRY -> Result.retry()
+        }
+    }
+
+    private fun postClip(file: File, clipId: String): Int {
+        val boundary = "musevoice-${System.currentTimeMillis()}"
+        val url = URL("${BuildConfig.API_BASE_URL}/wear/voice")
+        val conn = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 30_000
+            readTimeout = 120_000
+            setRequestProperty("x-wear-token", BuildConfig.WEAR_VOICE_TOKEN)
+            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+        }
+        conn.outputStream.use { out ->
+            fun line(s: String) = out.write("$s\r\n".toByteArray(Charsets.UTF_8))
+            line("--$boundary")
+            line("Content-Disposition: form-data; name=\"clip_id\"")
+            line("")
+            line(clipId)
+            line("--$boundary")
+            line("Content-Disposition: form-data; name=\"source\"")
+            line("")
+            line("phone")
+            line("--$boundary")
+            line("Content-Disposition: form-data; name=\"file\"; filename=\"$clipId.ogg\"")
+            line("Content-Type: audio/ogg")
+            line("")
+            file.inputStream().use { it.copyTo(out) }
+            out.write("\r\n".toByteArray(Charsets.UTF_8))
+            line("--$boundary--")
+        }
+        return conn.responseCode
+    }
+
+    companion object {
+        const val KEY_CLIP_ID = "clip_id"
+        const val TAG = "muse-voice-upload"
+
+        /** Total attempts (first try + retries) before giving up. */
+        const val MAX_ATTEMPTS = 6
+
+        internal enum class Outcome { SUCCESS, FAILED, RETRY }
+
+        /**
+         * The one decision the worker makes, as a pure function so unit
+         * tests can pin it: null (network/IO error) retries until the
+         * cap; 2xx succeeds; 4xx fails outright; 5xx retries until the
+         * cap; anything past the cap fails (and notifies).
+         */
+        internal fun terminalResult(code: Int?, attempt: Int): Outcome = when {
+            code in 200..299 -> Outcome.SUCCESS
+            code in 400..499 -> Outcome.FAILED
+            attempt >= MAX_ATTEMPTS -> Outcome.FAILED
+            else -> Outcome.RETRY
+        }
+
+        fun enqueue(context: Context, clipId: String) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                .setConstraints(constraints)
+                .setInputData(Data.Builder().putString(KEY_CLIP_ID, clipId).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(TAG)
+                .addTag("$TAG-$clipId")
+                .build()
+            WorkManager.getInstance(context).enqueue(request)
+        }
+    }
+}

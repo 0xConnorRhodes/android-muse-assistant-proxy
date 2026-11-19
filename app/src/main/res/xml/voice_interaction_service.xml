@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Voice interaction service config for the assistant role.
+  supportsAssist is what qualifies the app as a selectable default
+  digital assistant; the session service forwards straight to the
+  recording flow. No keyguard-launch support (not wanted on the phone)
+  and no hotword (always-on) service: Muse Assistant Proxy is invoked by the
+  home-gesture long press, never by a wake word.
+-->
+<voice-interaction-service
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.connor.musevoice.MuseVoiceSessionService"
+    android:recognitionService="com.connor.musevoice.MuseVoiceRecognitionService"
+    android:supportsAssist="true" />

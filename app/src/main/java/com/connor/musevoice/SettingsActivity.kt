@@ -1,0 +1,401 @@
+package com.connor.musevoice
+
+import android.Manifest
+import android.content.ContentResolver
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.provider.ContactsContract
+import android.telephony.SubscriptionManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.connor.musevoice.remote.NoAskStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * SMS settings — the screen the app never had. Three sections:
+ *
+ *  - SMS permission state with the re-grant flow entry (the missing-
+ *    permission notification lands here);
+ *  - the active SMS subscription (which SIM a send uses);
+ *  - the no-ask list: individual phone numbers that send immediately
+ *    without confirmation. Per NUMBER, never per contact — the search
+ *    groups results by contact and every number gets its own toggle.
+ *    The list starts EMPTY; nothing seeds it.
+ *
+ * Reached through the launcher long-press shortcut or notification
+ * taps: the recording MainActivity starts recording on any open, so
+ * there is no in-app entry point.
+ */
+class SettingsActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        setContent {
+            MuseProxyTheme {
+                SettingsScreen()
+            }
+        }
+    }
+}
+
+/** One phone number row from the contacts search. */
+internal data class ContactNumber(
+    val contactId: Long,
+    val name: String,
+    val number: String,
+    val label: String?,
+)
+
+@Composable
+internal fun SettingsScreen() {
+    val context = LocalContext.current
+
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    var smsGranted by remember { mutableStateOf(granted(Manifest.permission.SEND_SMS)) }
+    var contactsGranted by remember { mutableStateOf(granted(Manifest.permission.READ_CONTACTS)) }
+    var phoneGranted by remember { mutableStateOf(granted(Manifest.permission.READ_PHONE_STATE)) }
+
+    val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        smsGranted = it
+    }
+    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        contactsGranted = it
+    }
+    val phoneLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        phoneGranted = it
+    }
+
+    // The subscription name needs READ_PHONE_STATE; ask once on open.
+    LaunchedEffect(Unit) {
+        if (!phoneGranted) phoneLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+    }
+    var subLabel by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(phoneGranted) {
+        if (phoneGranted) {
+            subLabel = withContext(Dispatchers.IO) { loadSmsSubscriptionLabel(context) }
+        } else {
+            subLabel = "Grant phone state to see the SIM"
+        }
+    }
+
+    var entries by remember { mutableStateOf(NoAskStore.entries(context)) }
+    fun refreshEntries() {
+        entries = NoAskStore.entries(context)
+    }
+
+    var query by remember { mutableStateOf("") }
+    var contacts by remember { mutableStateOf<List<ContactNumber>>(emptyList()) }
+    LaunchedEffect(query, contactsGranted) {
+        val q = query.trim()
+        if (q.length >= 2 && contactsGranted) {
+            contacts = withContext(Dispatchers.IO) { searchContacts(context, q) }
+        } else {
+            contacts = emptyList()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Settings", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+        // -- SMS permission --------------------------------------------
+        SectionTitle("SMS permission")
+        Text(
+            if (smsGranted) "Granted — the proxy can send text messages."
+            else "Missing — text messages cannot be sent until it is granted.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (smsGranted) Color(0xFF81C995) else Color(0xFFF28B82),
+        )
+        if (!smsGranted) {
+            Button(
+                onClick = { smsLauncher.launch(Manifest.permission.SEND_SMS) },
+                colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
+            ) {
+                Text("Grant SMS permission")
+            }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+        // -- subscription ----------------------------------------------
+        SectionTitle("Active SMS subscription")
+        Text(
+            subLabel ?: "Checking…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.8f),
+        )
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+        // -- no-ask list -------------------------------------------------
+        SectionTitle("No-ask list")
+        Text(
+            "Numbers on this list are sent immediately, without asking, " +
+                "even while the phone is locked. It is per phone number: " +
+                "a contact with several numbers has each number toggled " +
+                "separately. The list starts empty.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.7f),
+        )
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                if (!contactsGranted && it.isNotBlank()) {
+                    contactsLauncher.launch(Manifest.permission.READ_CONTACTS)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Search contacts to add a number", color = Color.White.copy(alpha = 0.5f)) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ProxyRed,
+                cursorColor = ProxyRed,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+            ),
+        )
+
+        // Current list
+        if (entries.isEmpty()) {
+            Text(
+                "Empty — every number asks for confirmation.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        } else {
+            entries.forEach { entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(entry.contactName, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                        Text(
+                            entry.display,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.7f),
+                        )
+                    }
+                    OutlinedButton(onClick = {
+                        NoAskStore.remove(context, entry.digits)
+                        refreshEntries()
+                    }) {
+                        Text("Remove")
+                    }
+                }
+            }
+        }
+
+        // Search results, grouped by contact; every number gets its own
+        // toggle.
+        if (contacts.isNotEmpty()) {
+            Text(
+                "Contacts",
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+            contacts.groupBy { it.contactId to it.name }.forEach { (_, numbers) ->
+                Column(Modifier.padding(vertical = 4.dp)) {
+                    Text(numbers.first().name, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                    numbers.forEach { cn ->
+                        val onList = entries.any { NoAskStore.matches(NoAskStore.normalize(cn.number), it.digits) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(cn.number, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+                                cn.label?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.6f),
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = onList,
+                                onCheckedChange = { on ->
+                                    if (on) {
+                                        NoAskStore.add(
+                                            context,
+                                            NoAskStore.Entry(
+                                                digits = NoAskStore.normalize(cn.number),
+                                                display = cn.number,
+                                                contactName = cn.name,
+                                                addedAt = System.currentTimeMillis(),
+                                            ),
+                                        )
+                                    } else {
+                                        NoAskStore.remove(context, NoAskStore.normalize(cn.number))
+                                    }
+                                    refreshEntries()
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = ProxyRed),
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (query.trim().length >= 2 && contactsGranted) {
+            Text(
+                "No contacts match \"${query.trim()}\".",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.6f),
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SectionTitle(title: String) {
+    Text(
+        title,
+        style = MaterialTheme.typography.titleMedium,
+        color = Color.White,
+    )
+}
+
+/** The display label of the default SMS subscription, or a plain note
+ *  when the device has none (e.g. no SIM). */
+internal fun loadSmsSubscriptionLabel(context: Context): String {
+    val id = SubscriptionManager.getDefaultSmsSubscriptionId()
+    if (id == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+        return "None (no default SMS subscription)"
+    }
+    return try {
+        val manager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as SubscriptionManager
+        val info = manager.getActiveSubscriptionInfo(id)
+        if (info != null) {
+            "${info.displayName} (id ${info.subscriptionId})"
+        } else {
+            "Subscription id $id"
+        }
+    } catch (_: SecurityException) {
+        "Subscription id $id"
+    }
+}
+
+/** Contacts search for the no-ask editor: matches names and numbers,
+ *  returning every phone row so multi-number contacts can expand with a
+ *  toggle per number. */
+internal fun searchContacts(context: Context, query: String): List<ContactNumber> {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS)
+        != PackageManager.PERMISSION_GRANTED
+    ) {
+        return emptyList()
+    }
+    val like = "%${query.trim()}%"
+    val projection = arrayOf(
+        ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+        ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY,
+        ContactsContract.CommonDataKinds.Phone.NUMBER,
+        ContactsContract.CommonDataKinds.Phone.TYPE,
+        ContactsContract.CommonDataKinds.Phone.LABEL,
+    )
+    val selection =
+        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR " +
+        "${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
+    val bundle = android.os.Bundle().apply {
+        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(like, like))
+        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC")
+        putString(ContentResolver.QUERY_ARG_LIMIT, "60")
+    }
+    return try {
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            bundle,
+            null,
+        )?.use { cursor ->
+            val out = mutableListOf<ContactNumber>()
+            val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
+            val numberIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val typeIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.TYPE)
+            val labelIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LABEL)
+            while (cursor.moveToNext()) {
+                val number = cursor.getString(numberIdx) ?: continue
+                val label = runCatching {
+                    ContactsContract.CommonDataKinds.Phone.getTypeLabel(
+                        context.resources,
+                        cursor.getInt(typeIdx),
+                        cursor.getString(labelIdx),
+                    ).toString()
+                }.getOrNull()
+                out.add(
+                    ContactNumber(
+                        contactId = cursor.getLong(cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)),
+                        name = cursor.getString(nameIdx) ?: number,
+                        number = number,
+                        label = label,
+                    ),
+                )
+            }
+            out
+        } ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}

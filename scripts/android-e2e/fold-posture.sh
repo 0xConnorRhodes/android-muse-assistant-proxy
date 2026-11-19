@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# muse_voice fold/insets regression: the full-screen recording flow
+# must be laid out correctly — content below the status bar, no clipped
+# or overlapping elements, legible status-bar icons (white icons over
+# the recording red) — in BOTH postures, and stable across repeated
+# fold/unfold cycles (each cycle recreates the activity and restarts
+# recording, which is also the behavior worth seeing).
+#
+# MUST run on a fold AVD (a plain AVD has no posture sensor):
+#   scripts/bin/android-e2e muse_voice fold-posture --device-class fold
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+
+PKG="${E2E_PKG:?}"
+
+adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+
+posture() { # 0 = folded (CLOSED), 2 = unfolded (OPENED)
+    adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9'
+}
+
+set_posture() { # fold|unfold — no-op when already there
+    local want="$1" cur
+    cur="$(posture)"
+    if [ "$want" = fold ] && [ "$cur" != "0" ]; then adb_e emu fold >/dev/null; fi
+    if [ "$want" = unfold ] && [ "$cur" != "2" ]; then adb_e emu unfold >/dev/null; fi
+    local waited=0 target=0
+    [ "$want" = unfold ] && target=2
+    while [ "$(posture)" != "$target" ]; do
+        if [ "$waited" -ge 25 ]; then
+            echo "e2e: posture never became $want (still $(posture))" >&2
+            return 1
+        fi
+        sleep 1; waited=$((waited + 1))
+    done
+    sleep 2 # let the activity recreate and insets settle
+}
+
+capture() { # NAME — per-display screencap: while folded, plain screencap
+    # grabs the stale inner-display buffer, so pick the ACTIVE display
+    # (dumpsys lists inner first, cover second).
+    local ids idx=0
+    ids=$(adb_e shell dumpsys SurfaceFlinger --display-id | grep -oE '[0-9]{10,}')
+    if [ "$(posture)" = "0" ]; then idx=1; fi
+    local id
+    id=$(printf '%s\n' "$ids" | sed -n "$((idx + 1))p")
+    if [ -z "$id" ]; then id=$(printf '%s\n' "$ids" | head -1); fi
+    adb_e shell screencap -d "$id" -p /data/local/tmp/e2e_fold_cap.png >/dev/null
+    adb_e pull /data/local/tmp/e2e_fold_cap.png "$E2E_OUT/$1.png" >/dev/null
+}
+
+launch_and_check() { # TAG — (re)launch to the recording screen, then
+    # assert layout + legibility in the current posture.
+    local tag="$1"
+    adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    e2e_launch "$PKG/.MainActivity"
+    for i in $(seq 1 20); do
+        if e2e_text_on_screen "Recording"; then break; fi
+        if e2e_text_on_screen "isn't responding"; then e2e_tap_text "Wait" || true; fi
+        sleep 1
+    done
+    e2e_assert_text "Recording"
+    e2e_assert_text "Tap to stop and send"
+    # Headline sits below the status bar in this posture.
+    e2e_assert_below_status_bar "Recording"
+    capture "$tag-recording"
+    e2e_assert_status_bar_legible "$E2E_OUT/$tag-recording.png" "$tag"
+    echo "e2e: $tag posture OK ($(adb_e shell wm size | tail -1))"
+}
+
+# Reset any stale posture override from a failed earlier run, then start
+# unfolded (the near-square inner display — the layout that breaks first).
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+set_posture unfold
+launch_and_check 01-unfolded
+
+# Cycle fold -> unfold -> fold -> unfold -> fold, relaunching (each fold
+# transition recreates the activity); inset bugs are stateful and can
+# appear on the third cycle.
+set_posture fold
+launch_and_check 02-folded
+set_posture unfold
+launch_and_check 03-unfolded-again
+set_posture fold
+launch_and_check 04-folded-again
+
+adb_e shell wm size reset >/dev/null 2>&1 || true
+adb_e shell wm density reset >/dev/null 2>&1 || true
+
+echo "fold-posture OK: 4 posture passes, all legible, content below the status bar"

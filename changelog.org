@@ -1,0 +1,101 @@
+#+title: muse_voice android app changelog
+
+User-facing changes to the muse_voice phone app. Newest first.
+
+* Renamed to Muse Assistant Proxy; remote SMS sending with approval policy
+<2026-11-19 Thu>
+
+The app is now Muse Assistant Proxy (launcher label and every
+user-visible string; the package is still com.connor.musevoice, so the
+update replaces the install in place and assistant selection,
+permissions, and data survive). It can now send text messages on
+remote command, exactly like the Clock/Music Player front doors: Muse
+Launcher broadcasts to com.connor.musevoice/.remote.SmsCommandReceiver
+(action com.connor.musevoice.remote.COMMAND, command JSON in the `cmd`
+extra with command_id, to, body, optional subscription_id), guarded by
+the shared signature-level Forge permission so only Forge-signed apps
+can trigger a send.
+
+Send policy: a per-number no-ask list, stored on-device and EMPTY on
+first install. Numbers on the list send immediately via SmsManager —
+including while the phone is locked; every other number holds as a
+pending confirmation with a notification whose body is hidden on the
+lock screen (Send/Decline action buttons, tap opens a review screen
+with the recipient, editable body, part count, countdown, and Copy as
+text / Open in Messages escape hatches). Approval requires an unlocked
+phone — enforced in one choke point both the notification action and
+the review screen go through. Pending sends expire after one hour
+(WorkManager sweep + opportunistic checks); the result becomes expired
+and the notification is withdrawn. Editing the body changes only the
+body and never re-runs the policy check.
+
+Every command lands in the assistant-results CouchDB database
+(sms:<command_id>, Music Player's result-doc pattern, queued on-device
+and flushed later when offline): status lifecycle received ->
+awaiting_confirmation -> sent | failed | declined | expired, plus
+handed_off for group texts and MMS/attachment requests, which are
+NEVER sent by the app — they open Google Messages pre-filled so Connor
+sends there himself. Long messages go out as multipart with per-part
+sent intents; the send counts as sent only when every part reports
+RESULT_OK, and raw SmsManager result codes (RESULT_OK, 1 GENERIC
+FAILURE, 2 RADIO_OFF, 3 NULL_PDU, 4 NO_SERVICE) are stored and shown
+unsanitized. No automatic retry on any failure: a failed send posts a
+notification that opens a failure screen (recipient, full message, raw
+error) with Copy and Open in Messages for manual retry. A missing
+SEND_SMS permission is a failed result with the raw reason plus a
+notification leading to the re-grant flow.
+
+New settings screen (the app's first): reached via the launcher
+long-press shortcut (the recording screen owns every open) and
+notification taps; shows the SMS permission state with the re-grant
+flow, the active SMS subscription, and the no-ask list editor — contact
+search with multi-number contacts expanded, one toggle per number.
+Dark Material 3, recording-red accent, matching the app.
+
+E2E: scripts/android-e2e/muse_voice/sms-proxy-flows.sh covers the
+no-ask send (real emulator SMS, per-part RESULT_OK), the confirmation
+path (secret lock-screen visibility, review edit -> sent with the
+edited body, decline, expiry sweep), dedupe on a repeated command_id,
+the missing-permission failure + regrant flow, the failure screen in
+both postures, group handoff (notification tap opens Messages
+pre-filled), a locked-phone no-ask send under a real swipe keyguard,
+and Muse Launcher delivering through the guarded broadcast. Unit tests
+pin the policy routing, dedupe, part aggregation with raw codes, expiry,
+and the result-doc shape.
+
+* Playing media pauses while recording and resumes afterwards
+<2026-11-17 Tue>
+
+Recording now takes audio focus the standard way, mirroring Float
+Dictate: a transient, non-ducking AUDIOFOCUS_GAIN_TRANSIENT request
+when recording starts, so a podcast or any other playing audio pauses
+instead of just quieting, and the focus is abandoned on every end of
+recording — tap to stop and send, the back gesture, the 10-minute
+cap, a failed start, and activity teardown — so the paused media
+resumes when recording ends.
+
+* First version: voice messages to Muse from the phone
+<2026-11-17 Tue>
+
+The phone equivalent of the watch's Wear Voice app. Once Muse Voice
+is selected as the phone's default digital assistant (Settings, Apps,
+Default apps, Digital assistant app), a long press of the home
+gesture opens the app full screen and recording starts immediately,
+with a live level meter and the elapsed time (no transcript on
+screen; transcription happens on the server after the send). Tapping
+anywhere stops and sends: the clip is queued for upload and the app
+closes at once, returning to whatever was open before, like the
+watch. The back gesture discards: recording stopped, clip deleted,
+nothing sent. Recordings stop and send by themselves at 10 minutes
+(no tap cue at the cap), in OGG/Opus like the watch. The haptic cues
+are the watch's v9 defaults (Double, two 45 ms pulses with a 60 ms
+gap) at both recording start and tap to stop; there is no settings
+screen. Uploads go to the same /wear/voice endpoint with the same
+token as the watch, and messages land in the main Muse chat as normal
+user messages. The queue runs in the background over WorkManager with
+a network constraint and backoff; if a clip terminally fails to send
+(server rejection or retries exhausted), the app posts a single
+notification saying the voice message could not be sent — successful
+and merely-queued sends stay silent. A launcher entry exists so the
+app can be opened normally once to grant the microphone permission
+(the recording flow itself never shows a permission flash).

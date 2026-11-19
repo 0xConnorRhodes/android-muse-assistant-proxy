@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark base (the permission screens paint over it) with the
+         recording red as the window background: a cold start's first
+         frame is already the recording screen's color, so there is no
+         white flash before Compose draws. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/recording_red</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <!-- Same dark window as the recording screen's fallback gray, for
+         the SMS screens (review, failure) and settings, whose first
+         frame is dark gray, not red. -->
+    <style name="AppTheme.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/screen_dark</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <color name="recording_red">#8E1F1F</color>
+    <color name="launcher_background">#8E1F1F</color>
+    <color name="screen_dark">#202124</color>
+</resources>

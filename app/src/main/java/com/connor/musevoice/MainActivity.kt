@@ -1,0 +1,548 @@
+package com.connor.musevoice
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.connor.musevoice.remote.RemoteResults
+import com.connor.musevoice.remote.SmsCommands
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.sqrt
+import java.io.File
+
+/** Longest single recording; at the cap the clip auto-stops and sends. */
+const val MAX_RECORD_MS = 600_000
+
+/** Recording screen background (the watch's red). */
+internal val RecordingRed = Color(0xFF8E1F1F)
+
+/** Level-meter bar count and shape. */
+internal const val METER_BARS = 28
+internal const val AMP_MAX = 32767
+
+internal sealed interface UiState {
+    data object NeedPermission : UiState
+    data object Denied : UiState
+    data object Recording : UiState
+    data class Error(val message: String) : UiState
+}
+
+/**
+ * The state the very first frame renders. When the mic permission is
+ * already granted the first frame must be the recording screen: the
+ * permission check is a synchronous package-manager lookup, so there
+ * is no reason to paint "Mic permission" while an effect decides.
+ * Seeding NeedPermission and correcting it from a LaunchedEffect put
+ * the gray permission screen on every launch for as long as the first
+ * effect took to run (the watch app's v5 lesson).
+ */
+internal fun initialUiState(permissionGranted: Boolean): UiState =
+    if (permissionGranted) UiState.Recording else UiState.NeedPermission
+
+/** Elapsed time as m:ss (e.g. "0:42"). */
+internal fun formatElapsed(ms: Long): String {
+    val totalSec = ms / 1000
+    return "%d:%02d".format(totalSec / 60, totalSec % 60)
+}
+
+/** Mic amplitude (0..32767) to a 0..1 meter level with an sqrt curve. */
+internal fun meterLevel(amplitude: Int): Float {
+    val norm = amplitude.coerceIn(0, AMP_MAX).toFloat() / AMP_MAX
+    return (sqrt(norm) * 1.1f).coerceIn(0f, 1f)
+}
+
+/**
+ * Audio focus for recording, the standard way (mirrors Float Dictate):
+ * AUDIOFOCUS_GAIN_TRANSIENT — transient, non-ducking, so whatever is
+ * playing PAUSES while Muse Assistant Proxy records and RESUMES when recording
+ * ends, on every end path. The request is stateless: requesting while
+ * already holding is granted again, abandoning twice is harmless, so
+ * the end paths can call abandon unconditionally and nothing can leak
+ * focus.
+ */
+internal object RecordFocus {
+    private const val TAG = "MuseVoiceFocus"
+
+    internal val request: AudioFocusRequest by lazy {
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener { }
+            .build()
+    }
+
+    fun request(context: Context): Boolean {
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val granted =
+            manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        Log.i(TAG, "audio focus request granted=$granted")
+        return granted
+    }
+
+    fun abandon(context: Context) {
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        manager.abandonAudioFocusRequest(request)
+        Log.i(TAG, "audio focus abandoned")
+    }
+}
+
+/**
+ * One job: record a voice message and hand it to the upload queue —
+ * the phone equivalent of the watch app. Launching (launcher tap, or
+ * the system assist trigger once Connor selects this app as the
+ * default digital assistant) starts recording as soon as the mic
+ * permission is in hand; tapping anywhere stops, queues the upload,
+ * and immediately finishes so the app Connor came from is back. The
+ * back gesture discards: recorder stopped, clip file deleted, nothing
+ * enqueued. The queue runs on with no UI: WorkManager owns the clip
+ * from the moment it is enqueued.
+ */
+class MainActivity : ComponentActivity() {
+
+    private var recorder: MediaRecorder? = null
+    private var currentClipId: String? = null
+    private var currentFile: File? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The screen must not sleep mid-recording.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // Every screen in this app is dark (recording red or dark gray),
+        // so the system bars always draw white icons over the app's own
+        // background (edge-to-edge is enforced on targetSdk 35; without
+        // this the icons can land white-on-white in light themes).
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        // Ship any SMS result docs queued while offline and expire any
+        // due pending confirmation sends (cheap, idempotent sweeps on
+        // every app open).
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { RemoteResults.flushPending(applicationContext) }
+            runCatching { SmsCommands.sweepExpired(applicationContext) }
+        }
+        setContent { MuseVoiceScreen(activity = this) }
+    }
+
+    override fun onDestroy() {
+        recorder?.let {
+            try {
+                it.stop()
+            } catch (_: Exception) {
+            }
+            it.release()
+        }
+        recorder = null
+        // Catch-all: if anything tears the activity down mid-recording,
+        // the focus goes back so paused media resumes.
+        RecordFocus.abandon(this)
+        super.onDestroy()
+    }
+
+    /** Starts the recorder; true when it is actually running. */
+    fun startRecording(onError: (String) -> Unit): Boolean {
+        val clipId = ClipStore.newClipId()
+        val file = ClipStore.fileFor(this, clipId)
+        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(this)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+        try {
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            // OGG/Opus: Groq does not accept the AMR formats.
+            rec.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+            rec.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+            rec.setAudioEncodingBitRate(32_000)
+            rec.setAudioSamplingRate(16_000)
+            rec.setMaxDuration(MAX_RECORD_MS)
+            rec.setOutputFile(file.absolutePath)
+            rec.prepare()
+            // Take audio focus so playing media pauses while recording
+            // (Float Dictate's pattern); if the start fails below, the
+            // catch gives it straight back.
+            RecordFocus.request(this)
+            rec.start()
+        } catch (e: Exception) {
+            rec.release()
+            file.delete()
+            RecordFocus.abandon(this)
+            onError("Could not start recording")
+            return false
+        }
+        recorder = rec
+        currentClipId = clipId
+        currentFile = file
+        // Ready cue: the recorder is actually running, so Connor can
+        // start dictating without looking. This is the one place
+        // recording starts, so every entry point gets the cue: the
+        // launcher tap and the assist-gesture launch (the session
+        // starts this activity) alike.
+        Haptics.recordingStarted(this)
+        return true
+    }
+
+    /**
+     * Stops the recorder and queues the clip for upload. The enqueue
+     * completes before this returns, so the caller can finish the
+     * activity right away and leave the upload to WorkManager.
+     */
+    fun stopAndSend() {
+        val rec = recorder ?: return
+        recorder = null
+        val clipId = currentClipId
+        val file = currentFile
+        currentClipId = null
+        currentFile = null
+        // Recording is over (tap to send, or the 10-minute cap): give
+        // the focus straight back so paused media resumes.
+        RecordFocus.abandon(this)
+        try {
+            rec.stop()
+        } catch (e: Exception) {
+            // Too short to be a valid clip; drop it.
+            file?.delete()
+            rec.release()
+            throw e
+        }
+        rec.release()
+        if (clipId != null && file != null && file.length() > 0) {
+            UploadWorker.enqueue(this, clipId)
+        }
+    }
+
+    /**
+     * Stops the recorder and deletes the clip WITHOUT queueing an
+     * upload. This is the back-gesture path: a discarded recording
+     * must never be sent.
+     */
+    fun discardRecording() {
+        val rec = recorder ?: return
+        recorder = null
+        val file = currentFile
+        currentClipId = null
+        currentFile = null
+        RecordFocus.abandon(this)
+        try {
+            rec.stop()
+        } catch (_: Exception) {
+            // A clip too short to stop cleanly is deleted anyway.
+        }
+        rec.release()
+        file?.delete()
+        Log.i("MuseVoice", "recordingDiscarded: clip file deleted, upload not enqueued")
+    }
+
+    fun setMaxDurationListener(listener: () -> Unit) {
+        recorder?.setOnInfoListener { _, what, _ ->
+            if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
+                listener()
+            }
+        }
+    }
+
+    /** Max amplitude since the previous call, for the level meter. */
+    fun lastAmplitude(): Int = try {
+        recorder?.maxAmplitude ?: 0
+    } catch (_: IllegalStateException) {
+        0
+    }
+}
+
+@Composable
+private fun MuseVoiceScreen(activity: MainActivity) {
+    val context = LocalContext.current
+    // Read the permission synchronously so the first frame is already
+    // the right screen (see initialUiState). checkSelfPermission is a
+    // local lookup, cheap enough to run during the first composition.
+    val permissionGranted = remember {
+        ContextCompat.checkSelfPermission(
+            context, Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+    var state by remember { mutableStateOf(initialUiState(permissionGranted)) }
+    var started by remember { mutableStateOf(false) }
+    // True once the recorder is actually running. The first frame can
+    // already show Recording (permission pre-granted) a moment before
+    // the recorder starts; this keeps a tap landing in that gap from
+    // finishing the activity with nothing recorded.
+    var recorderLive by remember { mutableStateOf(false) }
+    var elapsedMs by remember { mutableLongStateOf(0L) }
+    // Rolling window of meter levels, newest last.
+    var levels by remember { mutableStateOf(List(METER_BARS) { 0f }) }
+    val currentState by rememberUpdatedState(state)
+    val currentRecorderLive by rememberUpdatedState(recorderLive)
+
+    fun finishRecording(fromTap: Boolean) {
+        // Stopped cue (tap only): vibrate first, so the feedback says
+        // the tap registered even if the clip then turns out too
+        // short to send. The 10-minute cap reaches this through the
+        // same function but is not a tap, so it does not fire it.
+        if (fromTap) {
+            Haptics.recordingStopped(context)
+        }
+        // Stop and send: hand the clip to the upload queue, then close
+        // immediately so the previous app is back while the upload
+        // runs in the background. A clip too short to encode drops
+        // silently; the queue owns whatever did enqueue.
+        try {
+            activity.stopAndSend()
+        } catch (_: Exception) {
+        }
+        activity.finish()
+    }
+
+    fun beginRecording() {
+        elapsedMs = 0
+        levels = List(METER_BARS) { 0f }
+        state = UiState.Recording
+        recorderLive = activity.startRecording { msg -> state = UiState.Error(msg) }
+        activity.setMaxDurationListener {
+            // Cap reached: send what we have, without the tap cue.
+            finishRecording(fromTap = false)
+        }
+    }
+
+    fun discardAndFinish() {
+        if (currentState is UiState.Recording && currentRecorderLive) {
+            activity.discardRecording()
+        }
+        activity.finish()
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        // POST_NOTIFICATIONS rides along on first open (one dialog) so
+        // the failed-send notification can post; only the mic gates
+        // the flow.
+        if (grants[Manifest.permission.RECORD_AUDIO] == true) {
+            beginRecording()
+        } else {
+            state = UiState.Denied
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (started) return@LaunchedEffect
+        started = true
+        if (permissionGranted) {
+            beginRecording()
+        } else {
+            permissionLauncher.launch(
+                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+            )
+        }
+    }
+
+    // Elapsed timer while recording.
+    LaunchedEffect(recorderLive) {
+        if (recorderLive) {
+            while (true) {
+                delay(200)
+                elapsedMs += 200
+                if (currentState !is UiState.Recording) break
+            }
+        }
+    }
+
+    // Level meter: poll the recorder amplitude ~10x/s and shift the
+    // rolling window.
+    LaunchedEffect(recorderLive) {
+        if (recorderLive) {
+            while (currentState is UiState.Recording) {
+                val level = meterLevel(activity.lastAmplitude())
+                levels = levels.drop(1) + level
+                delay(100)
+            }
+        }
+    }
+
+    // Back gesture discards: stop the recorder, delete the clip file,
+    // enqueue nothing, close.
+    BackHandler {
+        if (currentState is UiState.Recording && currentRecorderLive) {
+            activity.discardRecording()
+        }
+        activity.finish()
+    }
+
+    when (val s = state) {
+        UiState.Recording -> RecordingScreen(
+            elapsedMs = elapsedMs,
+            levels = levels,
+            onTap = {
+                if (currentRecorderLive) finishRecording(fromTap = true)
+            },
+        )
+        UiState.NeedPermission -> MessageScreen(
+            headline = "Mic permission",
+            subline = "Allow the microphone to record voice messages.",
+        )
+        UiState.Denied -> MessageScreen(
+            headline = "Permission denied",
+            subline = "Grant the microphone permission in Settings, then open Muse Assistant Proxy again.",
+        )
+        is UiState.Error -> MessageScreen(headline = "Problem", subline = s.message)
+    }
+}
+
+@Composable
+private fun RecordingScreen(
+    elapsedMs: Long,
+    levels: List<Float>,
+    onTap: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(RecordingRed)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onTap() })
+            }
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Recording",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = formatElapsed(elapsedMs),
+                style = MaterialTheme.typography.displayLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(32.dp))
+            LevelMeter(
+                levels = levels,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp)
+                    .height(120.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "Tap to stop and send",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 32.dp),
+            )
+        }
+    }
+}
+
+/** Rolling bar meter: one bar per recent sample, newest at the right. */
+@Composable
+private fun LevelMeter(levels: List<Float>, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val n = levels.size.coerceAtLeast(1)
+        val gap = size.width * 0.01f
+        val barWidth = (size.width - gap * (n - 1)) / n
+        val corner = CornerRadius(barWidth / 2f, barWidth / 2f)
+        levels.forEachIndexed { i, level ->
+            val h = (size.height * level.coerceIn(0.05f, 1f))
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.9f),
+                topLeft = Offset(i * (barWidth + gap), size.height - h),
+                size = Size(barWidth, h),
+                cornerRadius = corner,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageScreen(headline: String, subline: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF202124))
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = subline,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.8f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            )
+        }
+    }
+}

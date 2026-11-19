@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Long-press shortcut on the launcher icon: the only way into settings
+  from outside a notification. The recording MainActivity starts
+  recording the moment it opens (any tap sends), so there is no in-app
+  entry point; the SMS settings screen lives in its own activity.
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="settings"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_settings"
+        android:shortcutLongLabel="@string/shortcut_settings">
+        <intent
+            android:action="com.connor.musevoice.settings.OPEN"
+            android:targetPackage="com.connor.musevoice"
+            android:targetClass="com.connor.musevoice.SettingsActivity" />
+    </shortcut>
+</shortcuts>

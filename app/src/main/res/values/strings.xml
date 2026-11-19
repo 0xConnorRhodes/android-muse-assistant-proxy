@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Muse Assistant Proxy</string>
+    <string name="notif_channel_name">Failed sends</string>
+    <string name="notif_channel_desc">Tells you when a voice message could not be sent to Muse</string>
+    <string name="notif_send_failed_title">Voice message not sent</string>
+    <string name="notif_send_failed_text">A voice message to Muse could not be uploaded after repeated attempts.</string>
+    <string name="shortcut_settings">Settings</string>
+
+    <!-- SMS proxy notifications -->
+    <string name="sms_channel_pending_name">SMS needing approval</string>
+    <string name="sms_channel_pending_desc">Asks you to approve a text message before it is sent</string>
+    <string name="sms_channel_failures_name">SMS failures</string>
+    <string name="sms_channel_failures_desc">Tells you when a text message could not be sent, with the raw error</string>
+    <string name="sms_notif_pending_title">SMS needs approval</string>
+    <string name="sms_notif_pending_locked">Unlock the phone to approve</string>
+    <string name="sms_notif_action_send">Send</string>
+    <string name="sms_notif_action_decline">Decline</string>
+    <string name="sms_notif_handoff_title">Open Messages to send</string>
+    <string name="sms_notif_handoff_text">Not sent by the app. Tap to review and send it in Messages.</string>
+    <string name="sms_notif_failed_title">SMS not sent</string>
+    <string name="sms_notif_regrant_title">SMS permission missing</string>
+    <string name="sms_notif_regrant_text">A text message could not be sent because the SMS permission is missing. Tap to grant it.</string>
+</resources>
