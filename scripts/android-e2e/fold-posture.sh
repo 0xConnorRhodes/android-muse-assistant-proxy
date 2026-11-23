@@ -26,6 +26,13 @@ cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null 2>&1 || true
+# v7 screenshot fallback: enable the app's accessibility screenshot
+# service (the one-time enablement Connor does over ADB). These
+# launches are direct activity launches, so no session-start
+# screenshot exists and Screenshot taps exercise the fallback in both
+# postures.
+adb_e shell settings put secure enabled_accessibility_services "$PKG/.MuseScreenshotAccessibilityService" >/dev/null 2>&1 || true
+adb_e shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
 
 posture() { # 0 = folded (CLOSED), 2 = unfolded (OPENED)
     adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9'
@@ -103,6 +110,23 @@ attach_and_check() { # TAG
     echo "e2e: $tag attachment bar OK"
 }
 
+# Attach a screenshot (accessibility fallback — no start screenshot on
+# a direct launch) and check the bar + legible bars in this posture.
+screenshot_and_check() { # TAG
+    local tag="$1"
+    e2e_tap_text "Attach screenshot"
+    e2e_wait_text "Attached screenshot" 15
+    if e2e_text_on_screen "Attach screenshot"; then
+        echo "e2e: FAIL — buttons visible while screenshot attached ($tag)" >&2
+        exit 1
+    fi
+    capture "$tag-screenshot-attached"
+    e2e_assert_status_bar_legible "$E2E_OUT/$tag-screenshot-attached.png" "$tag-screenshot-attached"
+    e2e_tap_text "Delete attachment"
+    e2e_wait_text "Attach screenshot" 5
+    echo "e2e: $tag screenshot bar OK"
+}
+
 # Reset any stale posture override from a failed earlier run, then start
 # unfolded (the near-square inner display — the layout that breaks first).
 adb_e shell wm size reset >/dev/null 2>&1 || true
@@ -110,6 +134,7 @@ adb_e shell wm density reset >/dev/null 2>&1 || true
 set_posture unfold
 launch_and_check 01-unfolded
 attach_and_check 01-unfolded
+screenshot_and_check 01-unfolded
 
 # Cycle fold -> unfold -> fold -> unfold -> fold, relaunching (each fold
 # transition recreates the activity); inset bugs are stateful and can
@@ -117,6 +142,7 @@ attach_and_check 01-unfolded
 set_posture fold
 launch_and_check 02-folded
 attach_and_check 02-folded
+screenshot_and_check 02-folded
 set_posture unfold
 launch_and_check 03-unfolded-again
 set_posture fold
@@ -128,4 +154,4 @@ adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 sleep 1
 adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 
-echo "fold-posture OK: 4 posture passes, buttons + attachment bar in both, all legible"
+echo "fold-posture OK: 4 posture passes, buttons + photo/screenshot bars in both, all legible"
