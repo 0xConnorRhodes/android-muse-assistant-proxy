@@ -128,6 +128,11 @@ screenshot_and_check() { # TAG
     local attached=0
     for i in $(seq 1 50); do
         if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
+        if e2e_text_on_screen "Screenshot blocked"; then
+            echo "e2e: FAIL — screenshot tap came back blocked ($tag)" >&2
+            e2e_screenshot "99-fold-screenshot-blocked-$tag"
+            exit 1
+        fi
         sleep 0.5
     done
     if [ "$attached" != 1 ]; then

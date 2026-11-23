@@ -236,15 +236,34 @@ internal object A11yScreenshot {
     fun isEnabled(): Boolean = service != null
 
     /**
-     * One screenshot of the default display. The caller hides the
-     * recording window first (it draws nothing for the beat), so the
-     * capture is the page underneath. Returns null on any failure;
+     * The displays worth capturing, best first. On a foldable the
+     * DEFAULT display is the inner screen — which is OFF while the
+     * phone is folded, and capturing it returns black. The page
+     * Connor is looking at is on a display that is ON (the cover
+     * when folded, the inner when unfolded), so: displays that are
+     * ON, default first when it is among them; if nothing reports
+     * ON, just the default.
+     */
+    fun captureDisplayIds(context: Context): List<Int> {
+        val manager = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+            ?: return listOf(Display.DEFAULT_DISPLAY)
+        val displays = manager.displays.toList()
+        val on = displays.filter { it.state == Display.STATE_ON }
+        val pool = if (on.isNotEmpty()) on else displays
+        return pool.map { it.displayId }
+            .sortedBy { if (it == Display.DEFAULT_DISPLAY) 0 else 1 }
+    }
+
+    /**
+     * One screenshot of [displayId]. The caller hides the recording
+     * window first (it draws nothing for the beat), so the capture is
+     * the page underneath. Returns null on any failure;
      * [lastErrorCode] says why (ERROR_TAKE_SCREENSHOT_SECURE_WINDOW
      * for FLAG_SECURE pages). The hardware buffer is copied to a
      * software bitmap before the buffer closes, so the result is safe
      * to keep, downscale, and JPEG-compress.
      */
-    suspend fun capture(): Bitmap? {
+    suspend fun capture(displayId: Int): Bitmap? {
         val svc = service ?: return null
         // Bitmap.wrapHardwareBuffer (the only way to materialize a
         // ScreenshotResult) is API 31+; the phone and AVD are newer.
@@ -252,7 +271,7 @@ internal object A11yScreenshot {
         lastErrorCode = null
         return suspendCancellableCoroutine { cont ->
             svc.takeScreenshot(
-                Display.DEFAULT_DISPLAY,
+                displayId,
                 ContextCompat.getMainExecutor(svc),
                 object : AccessibilityService.TakeScreenshotCallback {
                     override fun onSuccess(result: AccessibilityService.ScreenshotResult) {

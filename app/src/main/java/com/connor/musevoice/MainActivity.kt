@@ -496,23 +496,32 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                     // Let the empty composition paint and the display
                     // composite, so the capture sees the app underneath.
                     delay(350)
-                    var bitmap = A11yScreenshot.capture()
-                    var attempts = 1
-                    // A capture that lands before the compositor has
+                    // Capture from a display that is ON: on the
+                    // foldable, the default display is the inner
+                    // screen, which is off (and captures black) while
+                    // folded — the page is on the cover then. And a
+                    // capture that lands before the compositor has
                     // presented the hidden window still shows our own
-                    // window (uniform red, which reads as blocked), and
-                    // an accessibility rebind can drop a capture
-                    // outright. Retry briefly before believing a
-                    // blocked result: a genuinely secure page stays
-                    // blocked across every attempt, so the pill is only
-                    // delayed by about a second there.
-                    while (
-                        attempts < 3 &&
-                        (bitmap == null || ScreenshotPixels.isBlockedCapture(bitmap))
-                    ) {
-                        delay(450)
-                        bitmap = A11yScreenshot.capture()
-                        attempts++
+                    // window (uniform red, which reads as blocked),
+                    // while an accessibility rebind can drop a capture
+                    // outright. So try each live display, twice each,
+                    // before believing a blocked result: a genuinely
+                    // secure page stays blocked on every attempt, so
+                    // the pill is only delayed a second or two there.
+                    val displayIds = A11yScreenshot.captureDisplayIds(appContext)
+                    var bitmap: android.graphics.Bitmap? = null
+                    var usedDisplay = -1
+                    outer@ for (displayId in displayIds) {
+                        for (attempt in 0 until 2) {
+                            val shot = A11yScreenshot.capture(displayId)
+                            if (shot != null && !ScreenshotPixels.isBlockedCapture(shot)) {
+                                bitmap = shot
+                                usedDisplay = displayId
+                                break@outer
+                            }
+                            if (bitmap == null) bitmap = shot
+                            delay(450)
+                        }
                     }
                     captureHiding = false
                     if (bitmap == null) {
@@ -523,7 +532,12 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                         )
                         showBlocked("Screenshot blocked")
                     } else {
-                        Log.i("MuseVoice", "screenshotAttached: accessibility capture")
+                        if (usedDisplay >= 0) {
+                            Log.i(
+                                "MuseVoice",
+                                "screenshotAttached: accessibility capture display=$usedDisplay",
+                            )
+                        }
                         attachScreenshotBitmap(bitmap, id)
                     }
                 }
