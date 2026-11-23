@@ -1,6 +1,7 @@
 package com.connor.musevoice
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
