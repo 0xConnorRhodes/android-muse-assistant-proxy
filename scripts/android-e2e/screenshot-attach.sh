@@ -210,7 +210,19 @@ launch_recording
 e2e_screenshot 03-fallback-recording
 e2e_assert_status_bar_legible "$E2E_OUT/03-fallback-recording.png" "fallback-recording"
 e2e_tap_text "Attach screenshot"
-e2e_wait_text "Attached screenshot" 15
+attached=0
+for i in $(seq 1 30); do
+    if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
+    sleep 0.5
+done
+if [ "$attached" != 1 ]; then
+    # Evidence before failing: which branch did the tap take?
+    adb_e logcat -d > "$E2E_OUT/logcat-leg2.txt" 2>/dev/null || true
+    echo "e2e: FAIL — fallback tap never attached; app log tail:" >&2
+    grep -E "MuseVoice" "$E2E_OUT/logcat-leg2.txt" | tail -20 >&2 || true
+    e2e_screenshot 99-fallback-timeout
+    exit 1
+fi
 fail_if_consent "fallback attach"
 adb_e logcat -d 2>/dev/null | grep -q "screenshotAttached: accessibility capture" || {
     echo "e2e: FAIL — attach did not use the accessibility capture" >&2
