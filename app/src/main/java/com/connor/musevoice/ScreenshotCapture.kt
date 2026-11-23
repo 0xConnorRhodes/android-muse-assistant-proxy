@@ -264,8 +264,26 @@ internal object A11yScreenshot {
      * software bitmap before the buffer closes, so the result is safe
      * to keep, downscale, and JPEG-compress.
      */
+    /**
+     * The currently bound service, waiting briefly for a rebind if
+     * none is bound right now. The system can unbind and rebind an
+     * accessibility service at any time (a UiAutomation session
+     * starting is one trigger — the e2e harness's dump polling does
+     * it every few seconds), and a capture attempted inside that
+     * ~1s window would otherwise fail spuriously. A genuinely
+     * disabled service never binds, so the wait just times out.
+     */
+    private suspend fun awaitService(timeoutMs: Long = 2500): MuseScreenshotAccessibilityService? {
+        val deadline = android.os.SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            service?.let { return it }
+            if (android.os.SystemClock.uptimeMillis() >= deadline) return null
+            kotlinx.coroutines.delay(100)
+        }
+    }
+
     suspend fun capture(displayId: Int): Bitmap? {
-        val svc = service ?: return null
+        val svc = awaitService() ?: return null
         // Bitmap.wrapHardwareBuffer (the only way to materialize a
         // ScreenshotResult) is API 31+; the phone and AVD are newer.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
