@@ -150,10 +150,13 @@ if [ "$entered" -ne 1 ]; then
     exit 1
 fi
 fail_if_consent "assist entry"
-sleep 1 # give onHandleScreenshot its beat to land in logcat
-if adb_e logcat -d 2>/dev/null | grep -q "startScreenshotStored"; then
+# Snapshot the logcat NOW, before anything else can rotate the buffer
+# (the pooled emulator's buffer is small and chatty; the session's
+# lines are the evidence for whether the screenshot was delivered).
+adb_e logcat -d > "$E2E_OUT/logcat-leg1.txt" 2>/dev/null || true
+if grep -q "startScreenshotStored" "$E2E_OUT/logcat-leg1.txt"; then
     echo "e2e: AVD delivered the VIS session-start screenshot"
-    adb_e logcat -d 2>/dev/null | grep -m1 "onShow flags" || true
+    grep -m1 "onShow flags" "$E2E_OUT/logcat-leg1.txt" || true
     e2e_tap_text "Attach screenshot"
     e2e_wait_text "Attached screenshot" 8
     fail_if_consent "primary attach"
@@ -181,12 +184,10 @@ if adb_e logcat -d 2>/dev/null | grep -q "startScreenshotStored"; then
     fi
     echo "e2e: leg 1 OK — one tap attached the session-start screenshot, no dialog"
 else
-    echo "e2e: NOTE — this AVD's assist invocation did NOT deliver a session-start" >&2
-    echo "e2e: screenshot (no startScreenshotStored in logcat). Leg 1 skipped;" >&2
-    echo "e2e: the primary path is exercised on a real device by construction" >&2
-    echo "e2e: (same session code, screenshot held at onShow). Legs 2-3 verify" >&2
-    echo "e2e: the fallback and blocked paths on this AVD." >&2
-    adb_e logcat -d 2>/dev/null | grep -m2 "onShow flags\|startScreenshot" >&2 || true
+    echo "e2e: NOTE — this run's assist invocation did NOT deliver a session-start" >&2
+    echo "e2e: screenshot (no startScreenshotStored in the logcat snapshot)." >&2
+    echo "e2e: Leg 1 skipped; legs 2-3 verify the fallback and blocked paths." >&2
+    grep -m2 "onShow flags\|startScreenshot" "$E2E_OUT/logcat-leg1.txt" >&2 || true
 fi
 adb_e shell input keyevent KEYCODE_BACK >/dev/null
 sleep 2
