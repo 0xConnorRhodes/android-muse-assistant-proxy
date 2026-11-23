@@ -509,11 +509,19 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                     // secure page stays blocked on every attempt, so
                     // the pill is only delayed a second or two there.
                     val displayIds = A11yScreenshot.captureDisplayIds(appContext)
+                    Log.i("MuseVoice", "a11yCaptureDisplays: $displayIds")
                     var bitmap: android.graphics.Bitmap? = null
                     var usedDisplay = -1
                     outer@ for (displayId in displayIds) {
                         for (attempt in 0 until 2) {
                             val shot = A11yScreenshot.capture(displayId)
+                            Log.i(
+                                "MuseVoice",
+                                "a11yCaptureTry display=$displayId attempt=$attempt" +
+                                    " result=${shot?.let { "${it.width}x${it.height}" } ?: "null"}" +
+                                    " error=${A11yScreenshot.lastErrorCode}" +
+                                    " blocked=${shot?.let { ScreenshotPixels.isBlockedCapture(it) }}",
+                            )
                             if (shot != null && !ScreenshotPixels.isBlockedCapture(shot)) {
                                 bitmap = shot
                                 usedDisplay = displayId
