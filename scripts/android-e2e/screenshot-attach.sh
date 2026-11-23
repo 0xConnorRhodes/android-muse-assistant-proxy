@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # muse_voice screenshot attachment: tap Screenshot -> (first tap of the
-# session) the system screen-capture consent -> grant -> the app hides
-# for a beat, captures, and returns with the attachment bar at the
-# bottom, buttons hidden, attach haptic logged, CaptureService up.
-# Second tap needs NO dialog (the projection is held for the session).
-# A denied consent shows the "Screenshot blocked" pill, attaches
-# nothing, and the recording keeps running with the buttons available.
+# session) the system screen-capture consent -> grant (Entire screen +
+# Start) -> the app hides for a beat, captures, and returns with the
+# attachment bar at the bottom, buttons hidden, attach haptic logged,
+# CaptureService up. Second tap needs NO dialog (the projection is held
+# for the session). A denied consent shows the "Screenshot blocked"
+# pill, attaches nothing, and the recording keeps running with the
+# buttons available.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
@@ -21,10 +22,10 @@ seed_asked() {
 </map>
 XML
     adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
-    adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null
+    adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null
 }
 seed_asked
-adb_e shell run-as "$PKG" sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 adb_e logcat -c >/dev/null 2>&1 || true
 
 launch_recording() {
@@ -38,11 +39,22 @@ launch_recording() {
     e2e_assert_text "Attach screenshot"
 }
 
-grant_consent_if_up() { # no-op when no consent dialog is showing
-    if e2e_text_on_screen "Start now"; then
-        e2e_tap_text "Start now"
-    elif e2e_text_on_screen "Start recording"; then
-        e2e_tap_text "Start recording"
+# API 35 consent: "A single app"/"Entire screen" dropdown, then
+# Cancel/Start. The screenshot feature needs Entire screen (it captures
+# the page underneath), so the dialog is driven as a state machine;
+# each call advances one step and the caller polls it. consent_state 3
+# means "already handled — only Cancel matters".
+consent_state=0
+grant_consent_if_up() {
+    if [ "$consent_state" = 0 ] && e2e_text_on_screen "A single app"; then
+        e2e_tap_text_substring "A single app" || true
+        consent_state=1
+    elif [ "$consent_state" = 1 ] && e2e_text_on_screen "Entire screen"; then
+        e2e_tap_text_substring "Entire screen" || true
+        consent_state=2
+    elif [ "$consent_state" = 2 ] && e2e_text_on_screen "Cancel"; then
+        e2e_tap_text "Start" || true # exact: the title contains "Start recording..."
+        consent_state=3
     fi
 }
 
@@ -53,13 +65,15 @@ e2e_assert_status_bar_legible "$E2E_OUT/01-recording-buttons.png" "recording"
 
 e2e_tap_text "Attach screenshot"
 consent_seen=0
-for i in $(seq 1 15); do
-    if e2e_text_on_screen "Start now" || e2e_text_on_screen "Start recording"; then
-        consent_seen=1
-        e2e_screenshot 02-consent-dialog
-        grant_consent_if_up
-        break
+for i in $(seq 1 20); do
+    if e2e_text_on_screen "Attached screenshot"; then consent_seen=1; break; fi
+    if e2e_text_on_screen "A single app" || e2e_text_on_screen "Entire screen"; then
+        if [ "$consent_seen" = 0 ]; then
+            consent_seen=1
+            e2e_screenshot 02-consent-dialog
+        fi
     fi
+    grant_consent_if_up
     sleep 1
 done
 [ "$consent_seen" = 1 ] || {
@@ -110,7 +124,7 @@ e2e_tap_text "Attach screenshot"
 fast=0
 for i in $(seq 1 8); do
     if e2e_text_on_screen "Attached screenshot"; then fast=1; break; fi
-    if e2e_text_on_screen "Start now" || e2e_text_on_screen "Start recording"; then
+    if e2e_text_on_screen "A single app" || e2e_text_on_screen "Entire screen"; then
         echo "e2e: FAIL — consent dialog re-fired on the second capture" >&2
         e2e_screenshot 99-second-consent
         exit 1
@@ -127,18 +141,22 @@ e2e_screenshot 05-second-attached
 
 # --- denied consent: blocked pill, recording continues -------------------
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+# A force-stop mid-session abandons that session's clip and attachment
+# on disk (the app tolerates it; the upload was never enqueued). Clear
+# them so the end-of-run pending-dir check judges only the deny leg's
+# own session.
+adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 launch_recording
 e2e_tap_text "Attach screenshot"
 for i in $(seq 1 10); do
-    if e2e_text_on_screen "Start now" || e2e_text_on_screen "Start recording"; then break; fi
+    if e2e_text_on_screen "A single app" || e2e_text_on_screen "Entire screen" || e2e_text_on_screen "Cancel"; then break; fi
     sleep 1
 done
-# Deny: the consent dialog's negative button is "Cancel" (API 35) or
-# "Don't allow" (older); tap whichever is there.
+# Deny: tap the consent dialog's Cancel. The dropdown selection does
+# not matter for a denial.
 denied=0
 for i in $(seq 1 5); do
     if e2e_text_on_screen "Cancel"; then e2e_tap_text "Cancel"; denied=1; break; fi
-    if e2e_text_on_screen "Don&#39;t allow"; then e2e_tap_text "Don&#39;t allow"; denied=1; break; fi
     sleep 1
 done
 [ "$denied" = 1 ] || {
@@ -147,8 +165,8 @@ done
     exit 1
 }
 # The pill is transient (~2.6s) and uiautomator dumps can miss it: poll
-# fast for the text OR the screenshot, and assert the durable effects
-# either way (no attachment, buttons still present, clock still moving).
+# fast for the text, and assert the durable effects either way (no
+# attachment, buttons still present, clock still moving).
 blocked_seen=0
 for i in $(seq 1 20); do
     if e2e_text_on_screen "Screenshot blocked"; then blocked_seen=1; break; fi
@@ -188,5 +206,6 @@ if [ -n "$leftover" ]; then
     echo "e2e: FAIL — pending dir not empty: $leftover" >&2
     exit 1
 fi
+adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 
 echo "screenshot-attach OK: consent, capture, hold, delete, re-capture, deny path"

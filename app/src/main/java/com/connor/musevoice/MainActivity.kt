@@ -480,8 +480,9 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         val captureNext = pendingCapture
         pendingCapture = null
         scope.launch {
+            var projectionReady = false
             if (granted) {
-                ScreenCapture.onConsentGranted(
+                projectionReady = ScreenCapture.onConsentGranted(
                     appContext, result.resultCode, result.data!!
                 )
             } else {
@@ -489,7 +490,8 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             }
             when {
                 captureNext != null ->
-                    if (granted) captureNext() else showBlocked("Screenshot blocked")
+                    if (granted && projectionReady) captureNext()
+                    else showBlocked("Screenshot blocked")
                 waitingToBegin -> {
                     // Consent answered (granted or not): recording starts,
                     // no extra tap. A denial only means the Screenshot

@@ -13,6 +13,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -23,8 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +38,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
 import kotlin.coroutines.resume
@@ -65,6 +71,55 @@ internal fun CameraCaptureScreen(
             .build()
     }
     var taking = remember { false }
+    // Transient failures (a tap landing while the camera is still
+    // warming up) retry a couple of times before the blocked pill.
+    var attemptsLeft = remember { 2 }
+    val scope = rememberCoroutineScope()
+
+    fun capture() {
+        if (taking) return
+        taking = true
+        imageCapture.targetRotation = previewView.display?.rotation
+            ?: imageCapture.targetRotation
+        imageCapture.takePicture(
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    val ok = try {
+                        val buf = image.planes[0].buffer
+                        val bytes = ByteArray(buf.remaining())
+                        buf.get(bytes)
+                        outputFile.parentFile?.mkdirs()
+                        outputFile.writeBytes(bytes)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    } finally {
+                        image.close()
+                    }
+                    taking = false
+                    if (ok) {
+                        onPhotoTaken()
+                    } else {
+                        onCaptureFailed()
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    taking = false
+                    if (attemptsLeft > 0) {
+                        attemptsLeft--
+                        scope.launch {
+                            delay(500)
+                            capture()
+                        }
+                    } else {
+                        onCaptureFailed()
+                    }
+                }
+            },
+        )
+    }
 
     LaunchedEffect(Unit) {
         val provider = ProcessCameraProvider.getInstance(context).await(context)
@@ -93,42 +148,25 @@ internal fun CameraCaptureScreen(
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(Unit) {
-                detectTapGestures(onTap = {
-                    if (taking) return@detectTapGestures
-                    taking = true
-                    imageCapture.targetRotation = previewView.display?.rotation
-                        ?: imageCapture.targetRotation
-                    imageCapture.takePicture(
-                        ContextCompat.getMainExecutor(context),
-                        object : ImageCapture.OnImageCapturedCallback() {
-                            override fun onCaptureSuccess(image: ImageProxy) {
-                                val ok = try {
-                                    val buf = image.planes[0].buffer
-                                    val bytes = ByteArray(buf.remaining())
-                                    buf.get(bytes)
-                                    outputFile.parentFile?.mkdirs()
-                                    outputFile.writeBytes(bytes)
-                                    true
-                                } catch (_: Exception) {
-                                    false
-                                } finally {
-                                    image.close()
-                                }
-                                taking = false
-                                if (ok) onPhotoTaken() else onCaptureFailed()
-                            }
-
-                            override fun onError(exception: ImageCaptureException) {
-                                taking = false
-                                onCaptureFailed()
-                            }
-                        },
-                    )
-                })
+                detectTapGestures(onTap = { capture() })
             },
     ) {
         AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        // The only overlay: live proof the recording never stopped.
+        // The only overlays: a short top scrim (the preview is arbitrary
+        // brightness; without it the white status-bar icons can land on
+        // a white sky) and, on that scrim, live proof the recording
+        // never stopped — the red dot + elapsed timer.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.55f),
+                        1f to Color.Transparent,
+                    )
+                ),
+        )
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)

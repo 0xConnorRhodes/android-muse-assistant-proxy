@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 
@@ -36,13 +37,16 @@ import kotlin.math.max
  *
  * Android 14+ (the phone and the test AVD are newer) makes the
  * screen-capture consent single-use: every MediaProjection must come
- * from its own "start recording" consent dialog, and must be obtained
- * while a foreground service of type mediaProjection is running. So:
- * consent granted -> start [CaptureService] -> getMediaProjection ->
- * hold the projection for the whole recording session. While it is
- * held, every Screenshot tap captures instantly with no dialog; when
- * it is stopped (user, system, or our teardown), the next tap fires
- * the consent dialog again. That is the platform-forced shape. The
+ * from its own "start recording" consent dialog, must be obtained
+ * while a foreground service of type mediaProjection is running, and
+ * allows exactly ONE createVirtualDisplay per projection instance (a
+ * second one throws SecurityException). So: consent granted -> start
+ * [CaptureService] -> getMediaProjection -> create THE session's one
+ * VirtualDisplay (surface null while idle) -> hold all three for the
+ * whole recording session. Each Screenshot tap swaps the reader's
+ * surface in, grabs a frame, and swaps it out; when the projection is
+ * stopped (user, system, or our teardown), the next tap fires the
+ * consent dialog again. That is the platform-forced shape. The
  * settled UX asked for one up-front consent, which we still do on the
  * first launch after the update — this session's projection comes from
  * it, so its first Screenshot tap needs no dialog.
@@ -57,54 +61,141 @@ internal object ScreenCapture {
 
     private const val TAG = "MuseVoiceCapture"
 
+    private val projection = AtomicReference<MediaProjection?>(null)
+
+    // The session's ONE virtual display (Android 14+: one per
+    // projection instance), created right after the projection. Its
+    // surface is null while idle and swapped to a frame reader during
+    // a capture.
+    private var virtualDisplay: VirtualDisplay? = null
+
+    // Handler thread for the reader callbacks; lives as long as the
+    // session's display.
+    private var captureThread: HandlerThread? = null
+
+    // True while a capture is in flight (the UI guards double taps;
+    // this guards the surface swap itself).
+    private val capturing = AtomicBoolean(false)
+
     /** Longest side of a stored screenshot; keeps uploads a sane size. */
     private const val MAX_SIDE_PX = 1600
 
-    private val projection = AtomicReference<MediaProjection?>(null)
+    // Completes true/false once the service's getMediaProjection attempt
+    // lands (true = projection held and ready to capture).
+    @Volatile
+    private var readySignal: CompletableDeferred<Boolean>? = null
 
     // Application context, kept only from the moment consent is granted
     // until teardown (never captured across an un-granted session).
     private var appContext: Context? = null
 
-    internal fun hasLiveProjection(): Boolean = projection.get() != null
+    internal fun hasLiveProjection(): Boolean = projection.get() != null && virtualDisplay != null
 
-    /**
-     * Turns a consent-dialog result into a held MediaProjection. Must
-     * run in a coroutine: the foreground service has to be IN the
-     * foreground before getMediaProjection (Android 14+), and
-     * startForegroundService is asynchronous.
-     */
+    /** The result of the pending (or last) consent -> projection turn. */
     internal suspend fun onConsentGranted(
         context: Context,
         resultCode: Int,
         data: android.content.Intent,
-    ) {
-        if (projection.get() != null) return
+    ): Boolean {
+        if (projection.get() != null) return true
         val app = context.applicationContext
         appContext = app
-        CaptureService.awaitForeground(app)
+        val ready = CompletableDeferred<Boolean>()
+        readySignal = ready
+        // The projection must be obtained by the foreground service
+        // itself, AFTER startForeground (Android 14+ requirement, and
+        // obtaining it from the activity races the FGS transition —
+        // SecurityException). The consent intent rides as an extra.
+        val intent = Intent(app, CaptureService::class.java)
+            .putExtra(CaptureService.EXTRA_RESULT_CODE, resultCode)
+            .putExtra(CaptureService.EXTRA_CONSENT_DATA, data)
+        ContextCompat.startForegroundService(app, intent)
+        return ready.await()
+    }
+
+    /** Called by [CaptureService] once it is truly in the foreground. */
+    internal fun obtainProjection(resultCode: Int, data: android.content.Intent): Boolean {
+        val app = appContext ?: return false
         val manager = app.getSystemService(MediaProjectionManager::class.java)
-        val mp = manager.getMediaProjection(resultCode, data)
-        mp.registerCallback(
+        // The FGS app-op can propagate a beat after startForeground
+        // returns; a short retry absorbs that without crashing.
+        var mp: MediaProjection? = null
+        for (attempt in 1..4) {
+            try {
+                mp = manager.getMediaProjection(resultCode, data)
+                break
+            } catch (e: SecurityException) {
+                Log.w(TAG, "getMediaProjection attempt $attempt rejected: ${e.message}")
+                if (attempt == 4) {
+                    readySignal?.complete(false)
+                    readySignal = null
+                    return false
+                }
+                try {
+                    Thread.sleep(150)
+                } catch (_: InterruptedException) {
+                    return false
+                }
+            }
+        }
+        val projection = mp ?: return false
+        projection.registerCallback(
             object : MediaProjection.Callback() {
                 override fun onStop() {
                     // User stopped the capture from the system UI, or we
                     // tore it down: the next Screenshot tap re-asks.
-                    projection.set(null)
+                    releaseDisplay()
+                    this@ScreenCapture.projection.set(null)
                     stopService()
                     Log.i(TAG, "projectionStopped")
                 }
             },
             Handler(Looper.getMainLooper()),
         )
-        projection.set(mp)
+        // The session's ONE display, surface idle. Android 14+ rejects
+        // any second createVirtualDisplay on this projection, so every
+        // capture reuses this display by swapping the surface.
+        val metrics = app.getSystemService(WindowManager::class.java).maximumWindowMetrics
+        val bounds = metrics.bounds
+        val thread = HandlerThread("MuseVoiceCapture").also { it.start() }
+        val display = try {
+            projection.createVirtualDisplay(
+                "MuseVoiceShot", bounds.width(), bounds.height(),
+                app.resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                null, // surface swapped in per capture
+                null,
+                Handler(thread.looper),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "createVirtualDisplay failed: $e")
+            thread.quitSafely()
+            readySignal?.complete(false)
+            readySignal = null
+            return false
+        }
+        captureThread = thread
+        virtualDisplay = display
+        this.projection.set(projection)
+        readySignal?.complete(true)
+        readySignal = null
         Log.i(TAG, "projectionAcquired")
+        return true
+    }
+
+    private fun releaseDisplay() {
+        virtualDisplay?.release()
+        virtualDisplay = null
+        captureThread?.quitSafely()
+        captureThread = null
     }
 
     /** Ends the session's projection and its foreground service. */
     internal fun teardown() {
         // projection.stop() fires the callback above, which clears the
-        // reference and stops the service.
+        // reference and stops the service; the display goes here too so
+        // a dead projection never leaves a display behind.
+        releaseDisplay()
         projection.getAndSet(null)?.stop()
     }
 
@@ -121,51 +212,59 @@ internal object ScreenCapture {
      * shows the "Screenshot blocked" notice instead of attaching.
      */
     internal suspend fun captureOnce(context: Context, timeoutMs: Long = 900L): Bitmap? {
-        val mp = projection.get() ?: return null
-        val app = context.applicationContext
-        return withContext(Dispatchers.Main) {
-            val metrics = app.getSystemService(WindowManager::class.java)
-                .maximumWindowMetrics
-            val width = metrics.bounds.width()
-            val height = metrics.bounds.height()
-            val dpi = app.resources.displayMetrics.densityDpi
+        if (!capturing.compareAndSet(false, true)) return null
+        try {
+            val app = context.applicationContext
+            return withContext(Dispatchers.Main) {
+                val display = virtualDisplay ?: return@withContext null
+                val metrics = app.getSystemService(WindowManager::class.java)
+                    .maximumWindowMetrics
+                val width = metrics.bounds.width()
+                val height = metrics.bounds.height()
+                val handler = captureThread?.looper?.let { Handler(it) }
+                    ?: return@withContext null
 
-            val thread = HandlerThread("MuseVoiceCapture")
-            thread.start()
-            val handler = Handler(thread.looper)
-            var display: VirtualDisplay? = null
-            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-            try {
-                val firstImage = AtomicReference<Image?>(null)
-                val got = CompletableDeferred<Unit>()
-                reader.setOnImageAvailableListener({
-                    val img = it.acquireLatestImage()
-                    if (img != null) {
-                        firstImage.getAndSet(img)?.close()
-                        got.complete(Unit)
-                    }
-                }, handler)
-                display = mp.createVirtualDisplay(
-                    "MuseVoiceShot", width, height, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    reader.surface, null, handler,
-                )
-                // The first frames after the virtual display attaches
-                // may still carry our window mid-hide; wait for one,
-                // give the compositor a moment, then take the newest.
-                withTimeoutOrNull(timeoutMs) { got.await() }
-                    ?: return@withContext null.also { Log.i(TAG, "captureTimeout") }
-                delay(150)
-                val latest = reader.acquireLatestImage() ?: firstImage.get()
-                val bitmap = latest?.let { imageToBitmap(it) }
-                latest?.close()
-                if (bitmap == null) Log.i(TAG, "captureNoImage")
-                bitmap?.downscaleToMaxSide()
-            } finally {
-                display?.release()
-                reader.close()
-                thread.quitSafely()
+                val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+                try {
+                    // Convert INSIDE the listener and hand off bitmaps:
+                    // Image objects are single-owner — holding one across
+                    // threads races the next frame's close ("Image is
+                    // already closed"). The reference ends up on the
+                    // newest frame.
+                    val latestBitmap = AtomicReference<Bitmap?>(null)
+                    val got = CompletableDeferred<Unit>()
+                    reader.setOnImageAvailableListener({ r ->
+                        val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
+                        try {
+                            latestBitmap.getAndSet(
+                                imageToBitmap(img)?.downscaleToMaxSide(),
+                            )
+                            got.complete(Unit)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "captureFrameFailed: $e")
+                        } finally {
+                            img.close()
+                        }
+                    }, handler)
+                    // Frames flow only while the surface is attached; the
+                    // display persists across captures (one per session).
+                    display.surface = reader.surface
+                    // The first frames may still carry our window
+                    // mid-hide; wait for one, give the compositor a
+                    // moment, then take the newest.
+                    withTimeoutOrNull(timeoutMs) { got.await() }
+                        ?: return@withContext null.also { Log.i(TAG, "captureTimeout") }
+                    delay(150)
+                    val bitmap = latestBitmap.get()
+                    if (bitmap == null) Log.i(TAG, "captureNoImage")
+                    bitmap
+                } finally {
+                    display.surface = null
+                    reader.close()
+                }
             }
+        } finally {
+            capturing.set(false)
         }
     }
 
@@ -251,18 +350,8 @@ internal class CaptureService : Service() {
         private const val CHANNEL_ID = "screen_capture"
         private const val NOTIFICATION_ID = 42
 
-        private var foregroundEntered: CompletableDeferred<Unit>? = null
-
-        /** Starts the service and suspends until it is truly foreground. */
-        internal suspend fun awaitForeground(context: Context) {
-            val deferred = CompletableDeferred<Unit>()
-            foregroundEntered = deferred
-            ContextCompat.startForegroundService(
-                context.applicationContext,
-                Intent(context.applicationContext, CaptureService::class.java),
-            )
-            deferred.await()
-        }
+        internal const val EXTRA_RESULT_CODE = "result_code"
+        internal const val EXTRA_CONSENT_DATA = "consent_data"
 
         private fun notification(context: Context): Notification {
             val manager = context.getSystemService(NotificationManager::class.java)
@@ -290,12 +379,23 @@ internal class CaptureService : Service() {
             NOTIFICATION_ID, notification(this),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
         )
-        foregroundEntered?.complete(Unit)
-        if (!ScreenCapture.hasLiveProjection()) {
-            // Started with nothing to serve (a stop raced the start):
-            // go away quietly.
-            stopSelf()
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, Int.MIN_VALUE)
+        val consentData = intent?.getParcelableExtra<android.content.Intent>(EXTRA_CONSENT_DATA)
+        if (resultCode == null || resultCode == Int.MIN_VALUE || consentData == null) {
+            // No consent to turn into a projection (a stray restart): go
+            // away unless a live projection still needs the foreground.
+            if (!ScreenCapture.hasLiveProjection()) stopSelf()
+            return START_NOT_STICKY
         }
+        // On a worker thread: the FGS start has been posted by
+        // startForeground above; obtainProjection retries through the
+        // app-op propagation window.
+        Thread {
+            val ok = ScreenCapture.obtainProjection(resultCode, consentData)
+            if (!ok && !ScreenCapture.hasLiveProjection()) {
+                stopSelf()
+            }
+        }.start()
         return START_NOT_STICKY
     }
 }

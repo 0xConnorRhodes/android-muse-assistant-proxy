@@ -27,10 +27,10 @@ seed_asked() {
 </map>
 XML
     adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
-    adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null
+    adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null
 }
 seed_asked
-adb_e shell run-as "$PKG" sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 adb_e logcat -c >/dev/null 2>&1 || true
 
 launch_recording() {
@@ -51,11 +51,16 @@ e2e_assert_status_bar_legible "$E2E_OUT/01-recording-buttons.png" "recording"
 
 # --- open the viewfinder --------------------------------------------------
 e2e_tap_text "Attach photo"
-# The viewfinder is camera frames plus the top indicator only: no text
-# to dump-assert except the elapsed timer. Give the camera a beat to
-# stream the emulated scene, then screenshot for the layout pass.
+# The viewfinder is camera frames plus the top indicator only: the
+# elapsed timer is the only text on screen (no "Recording" headline, no
+# hints — per the approved design). Give the camera a beat to stream
+# the emulated scene, then screenshot for the layout pass.
 sleep 3
-e2e_assert_text "Recording"
+if ! e2e_dump | grep -oE 'text="[0-9]+:[0-9]+"' | grep -q .; then
+    echo "e2e: FAIL — no elapsed timer in the viewfinder" >&2
+    e2e_screenshot 99-viewfinder-no-timer
+    exit 1
+fi
 if e2e_text_on_screen "Tap to stop and send"; then
     echo "e2e: FAIL — viewfinder not open (recording screen still showing)" >&2
     e2e_screenshot 99-viewfinder-not-open

@@ -25,7 +25,7 @@ cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 </map>
 XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
-adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null 2>&1 || true
 
 posture() { # 0 = folded (CLOSED), 2 = unfolded (OPENED)
     adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9'
@@ -88,7 +88,7 @@ launch_and_check() { # TAG — (re)launch to the recording screen, then
 attach_and_check() { # TAG
     local tag="$1"
     e2e_tap_text "Attach photo"
-    sleep 3 # camera stream up
+    sleep 6 # camera stream up (the fold's bigger surface warms up slower)
     read W H <<<"$(e2e_disp_size)"
     adb_e shell input tap $((W / 2)) $((H / 2)) # tap anywhere = capture
     e2e_wait_text "Attached photo" 15
@@ -126,6 +126,6 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
 sleep 1
-adb_e shell run-as "$PKG" sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 
 echo "fold-posture OK: 4 posture passes, buttons + attachment bar in both, all legible"

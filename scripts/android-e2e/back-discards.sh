@@ -21,11 +21,11 @@ cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 </map>
 XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
-adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null 2>&1 || true
 # A previous scenario's orphaned clip (a recorder force-stopped mid-run
 # leaves its file behind) must not poison the pending-dir assertions:
 # start from an empty queue.
-adb_e shell run-as "$PKG" sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg' >/dev/null 2>&1 || true
+adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
 adb_e logcat -c >/dev/null 2>&1 || true
 
 e2e_launch "$PKG/.MainActivity"
