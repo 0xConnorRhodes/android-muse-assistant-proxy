@@ -1,7 +1,6 @@
 package com.connor.musevoice
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,7 +9,6 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -21,7 +19,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -120,8 +117,8 @@ internal sealed interface UiState {
  *
  * On the first launch after the attachment update (no prefs flag yet)
  * the first frame is still the recording screen when the mic is in
- * hand; the camera/consent asks then ride over it and recording starts
- * as soon as they are answered. Later launches never ask.
+ * hand; the camera/notification asks then ride over it and recording
+ * starts as soon as they are answered. Later launches never ask.
  */
 internal fun initialUiState(permissionGranted: Boolean): UiState =
     if (permissionGranted) UiState.Recording else UiState.NeedPermission
@@ -190,9 +187,10 @@ internal object RecordFocus {
  *
  * Attachments (the 2026-11 photo/screenshot update): one optional
  * image rides the recording — a rear-camera photo from the full-screen
- * viewfinder, or a screenshot of whatever is underneath. The queue
+ * viewfinder, or a screenshot of the page Connor was on. The queue
  * carries the image with the audio; see UploadWorker and
- * ScreenCapture.
+ * ScreenshotCapture for the screenshot sources (session-start
+ * screenshot first, accessibility fallback second, no consent UI).
  */
 class MainActivity : ComponentActivity() {
 
@@ -234,8 +232,11 @@ class MainActivity : ComponentActivity() {
         // Catch-all: if anything tears the activity down mid-recording,
         // the focus goes back so paused media resumes.
         RecordFocus.abandon(this)
-        // The screen-capture projection belongs to this session only.
-        ScreenCapture.teardown()
+        // The held session-start screenshot belongs to this recording:
+        // when the activity is finishing for real, drop it so it can
+        // never attach to a later voice note. A recreation (fold /
+        // unfold) keeps it — the recording continues across postures.
+        if (isFinishing) StartScreenshot.clear()
         super.onDestroy()
     }
 
@@ -392,7 +393,7 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     var attachment by remember { mutableStateOf<AttachmentKind?>(null) }
     var cameraActive by remember { mutableStateOf(false) }
     // While true the app draws NOTHING: the translucent window lets the
-    // media projection see the app underneath for the screenshot.
+    // accessibility fallback capture the app underneath, not us.
     var captureHiding by remember { mutableStateOf(false) }
     // The "Screenshot blocked" / "Camera blocked" pill; fades on its own.
     var blockedNotice by remember { mutableStateOf<String?>(null) }
@@ -404,9 +405,6 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // Set while the up-front asks are outstanding: recording starts only
     // after they are answered (with no extra tap).
     var waitingToBegin by remember { mutableStateOf(false) }
-    // The capture to run once the per-session screen-capture consent
-    // comes back granted (Android 14+ re-asks per session).
-    var pendingCapture by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     fun showBlocked(message: String) {
         blockedNotice = message
@@ -450,55 +448,72 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         activity.finish()
     }
 
-    fun captureScreenshot() {
-        val id = clipId ?: return
-        captureHiding = true
-        scope.launch {
-            // Let the empty composition paint and the display composite,
-            // so the projection sees the app underneath, not us.
-            delay(350)
-            val bitmap = ScreenCapture.captureOnce(appContext)
-            captureHiding = false
-            val blocked = bitmap == null || ScreenCapture.isBlockedCapture(bitmap)
-            if (blocked) {
-                Log.i("MuseVoice", "screenshotBlocked: capture empty or uniform")
-                showBlocked("Screenshot blocked")
-            } else if (saveAttachmentBitmap(appContext, id, bitmap)) {
-                attachment = AttachmentKind.SCREENSHOT
-                Haptics.attachTick(context)
-            } else {
-                Log.i("MuseVoice", "screenshotSaveFailed")
-                showBlocked("Screenshot blocked")
-            }
+    /**
+     * Attaches a captured screenshot bitmap to the current clip, or
+     * shows the blocked pill when the capture is a FLAG_SECURE black
+     * frame (or cannot be saved). Shared by both screenshot sources.
+     */
+    fun attachScreenshotBitmap(rawBitmap: android.graphics.Bitmap, id: String) {
+        val bitmap = ScreenshotPixels.downscaleToMaxSide(rawBitmap)
+        if (ScreenshotPixels.isBlockedCapture(bitmap)) {
+            Log.i("MuseVoice", "screenshotBlocked: capture empty or uniform")
+            showBlocked("Screenshot blocked")
+        } else if (saveAttachmentBitmap(appContext, id, bitmap)) {
+            attachment = AttachmentKind.SCREENSHOT
+            Haptics.attachTick(context)
+        } else {
+            Log.i("MuseVoice", "screenshotSaveFailed")
+            showBlocked("Screenshot blocked")
         }
     }
 
-    val consentLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result: ActivityResult ->
-        val granted = result.resultCode == Activity.RESULT_OK && result.data != null
-        val captureNext = pendingCapture
-        pendingCapture = null
-        scope.launch {
-            var projectionReady = false
-            if (granted) {
-                projectionReady = ScreenCapture.onConsentGranted(
-                    appContext, result.resultCode, result.data!!
-                )
-            } else {
-                Log.i("MuseVoice", "screenCaptureConsentDenied")
-            }
-            when {
-                captureNext != null ->
-                    if (granted && projectionReady) captureNext()
-                    else showBlocked("Screenshot blocked")
-                waitingToBegin -> {
-                    // Consent answered (granted or not): recording starts,
-                    // no extra tap. A denial only means the Screenshot
-                    // button will re-ask on its next tap.
-                    waitingToBegin = false
-                    beginRecording()
+    /**
+     * The Screenshot button: ONE tap, no dialogs, ever (v7). The
+     * session-start screenshot the system handed the assistant session
+     * is the page Connor was on before he opened the assistant, so it
+     * attaches as-is. Only when no start screenshot was delivered does
+     * the accessibility fallback run: hide for a beat, capture the
+     * page underneath, return. With neither available the page is
+     * treated as blocked: the pill shows and recording continues.
+     */
+    fun onScreenshotTap() {
+        if (!currentRecorderLive) return
+        val id = clipId ?: return
+        when (ScreenshotChooser.route(StartScreenshot.has(), A11yScreenshot.isEnabled())) {
+            ScreenshotRoute.START_SCREENSHOT -> {
+                val bitmap = StartScreenshot.take()
+                if (bitmap == null) {
+                    Log.i("MuseVoice", "screenshotBlocked: start screenshot vanished")
+                    showBlocked("Screenshot blocked")
+                } else {
+                    Log.i("MuseVoice", "screenshotAttached: session-start screenshot")
+                    attachScreenshotBitmap(bitmap, id)
                 }
+            }
+            ScreenshotRoute.ACCESSIBILITY -> {
+                captureHiding = true
+                scope.launch {
+                    // Let the empty composition paint and the display
+                    // composite, so the capture sees the app underneath.
+                    delay(350)
+                    val bitmap = A11yScreenshot.capture()
+                    captureHiding = false
+                    if (bitmap == null) {
+                        Log.i(
+                            "MuseVoice",
+                            "screenshotBlocked: a11y capture failed" +
+                                " error=${A11yScreenshot.lastErrorCode}",
+                        )
+                        showBlocked("Screenshot blocked")
+                    } else {
+                        Log.i("MuseVoice", "screenshotAttached: accessibility capture")
+                        attachScreenshotBitmap(bitmap, id)
+                    }
+                }
+            }
+            ScreenshotRoute.BLOCKED -> {
+                Log.i("MuseVoice", "screenshotBlocked: no start screenshot, a11y service off")
+                showBlocked("Screenshot blocked")
             }
         }
     }
@@ -509,36 +524,18 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         // POST_NOTIFICATIONS rides along on first open (one dialog) so
         // the failed-send notification can post; CAMERA rides along on
         // the first launch after the attachment update. Only the mic
-        // gates the flow.
-        if (grants[Manifest.permission.RECORD_AUDIO] == true) {
-            if (waitingToBegin) {
-                // First launch: the screen-capture consent is the last
-                // ask; recording starts the moment it is answered.
-                consentLauncher.launch(
-                    context.getSystemService(MediaProjectionManager::class.java)
-                        .createScreenCaptureIntent()
-                )
-            } else {
-                beginRecording()
-            }
+        // gates the flow: when RECORD_AUDIO was not part of this ask
+        // (it was already granted), its absence from the result map is
+        // not a denial.
+        val micOk = grants[Manifest.permission.RECORD_AUDIO]
+            ?: (ContextCompat.checkSelfPermission(
+                context, Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED)
+        waitingToBegin = false
+        if (micOk) {
+            beginRecording()
         } else {
-            waitingToBegin = false
             state = UiState.Denied
-        }
-    }
-
-    fun onScreenshotTap() {
-        if (!currentRecorderLive) return
-        if (ScreenCapture.hasLiveProjection()) {
-            captureScreenshot()
-        } else {
-            // No live projection: the platform's per-session consent
-            // dialog (Android 14+) is the only way to get one.
-            pendingCapture = { captureScreenshot() }
-            consentLauncher.launch(
-                context.getSystemService(MediaProjectionManager::class.java)
-                    .createScreenCaptureIntent()
-            )
         }
     }
 
@@ -562,29 +559,27 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             context, Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         if (firstLaunch) {
-            // One-time ask, BEFORE recording starts: camera permission
-            // and screen-capture consent (the mic and notifications
-            // dialogs go out in the same pass if the mic is missing).
-            // After Connor answers, recording starts with no extra tap.
+            // One-time ask, BEFORE recording starts: camera and
+            // notifications (plus the mic if it is missing). There is
+            // NO screen-capture ask at any point (v7): the screenshot
+            // comes from the assistant session's start screenshot or
+            // the accessibility fallback, neither of which has a
+            // consent dialog. After Connor answers, recording starts
+            // with no extra tap.
             prefs.edit().putBoolean(PREF_ASKED_ATTACHMENT_PERMS, true).apply()
-            waitingToBegin = true
-            if (!permissionGranted) {
-                permissionLauncher.launch(
-                    arrayOf(
-                        Manifest.permission.RECORD_AUDIO,
-                        Manifest.permission.CAMERA,
-                        Manifest.permission.POST_NOTIFICATIONS,
-                    )
-                )
-            } else if (!cameraGranted) {
-                permissionLauncher.launch(
-                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
-                )
+            val notificationsGranted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            val toRequest = buildList {
+                if (!permissionGranted) add(Manifest.permission.RECORD_AUDIO)
+                if (!cameraGranted) add(Manifest.permission.CAMERA)
+                if (!notificationsGranted) add(Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray()
+            if (toRequest.isEmpty()) {
+                beginRecording()
             } else {
-                consentLauncher.launch(
-                    context.getSystemService(MediaProjectionManager::class.java)
-                        .createScreenCaptureIntent()
-                )
+                waitingToBegin = true
+                permissionLauncher.launch(toRequest)
             }
         } else if (permissionGranted) {
             beginRecording()
@@ -643,8 +638,8 @@ private fun MuseVoiceScreen(activity: MainActivity) {
 
     Box(Modifier.fillMaxSize()) {
         when {
-            // Screenshot in flight: draw nothing, so the projection
-            // captures the app underneath. Recording keeps running.
+            // Accessibility screenshot in flight: draw nothing, so the
+            // capture sees the app underneath. Recording keeps running.
             captureHiding -> Box(Modifier.fillMaxSize())
             cameraActive && clipId != null -> CameraCaptureScreen(
                 elapsedMs = elapsedMs,

@@ -10,11 +10,12 @@
          launch after the attachment update. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
-    <!-- Screenshot attachment: MediaProjection. Android 14+ requires the
-         projection to be obtained while a mediaProjection-type foreground
-         service is running (CaptureService), hence these two. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- Screenshot attachment needs NO permission: the primary source
+         is the assistant session's start screenshot, the fallback is
+         the accessibility service below (enabled by Connor once, in
+         Settings or over ADB — not a runtime permission). v6's
+         MediaProjection flow, its foreground service, and its
+         permissions were removed in v7. -->
     <!-- The one user-facing notification: a clip that never made it to the
          server. Requested alongside RECORD_AUDIO on the first launcher open. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -157,13 +158,28 @@
             android:taskAffinity=""
             android:theme="@style/AppTheme.Dark" />
 
-        <!-- Screenshot attachment: the Android 14+ mediaProjection
-             foreground service. Exists only to be in the foreground while
-             a projection is live; the projection itself lives in code. -->
+        <!-- Screenshot attachment FALLBACK (v7): an accessibility
+             service whose only job is AccessibilityService
+             .takeScreenshot() when a voice session delivered no
+             session-start screenshot. Its config asks for no window
+             content. Inert until Connor enables it once (Settings >
+             Accessibility, or over ADB:
+             settings put secure enabled_accessibility_services
+             com.connor.musevoice/.MuseScreenshotAccessibilityService
+             plus accessibility_enabled 1). The BIND_ACCESSIBILITY_SERVICE
+             permission means only the system can bind it. -->
         <service
-            android:name=".CaptureService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:name=".MuseScreenshotAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
         <!-- SMS settings: permission state + re-grant flow, active
              subscription, the no-ask list (contact search with

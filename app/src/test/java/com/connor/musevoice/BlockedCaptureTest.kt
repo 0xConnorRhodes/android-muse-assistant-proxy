@@ -21,7 +21,7 @@ class BlockedCaptureTest {
 
     @Test
     fun allBlackReadsAsBlocked() {
-        assertTrue(ScreenCapture.isBlockedSamples(samples(black, black, black, black)))
+        assertTrue(ScreenshotPixels.isBlockedSamples(samples(black, black, black, black)))
     }
 
     @Test
@@ -29,19 +29,19 @@ class BlockedCaptureTest {
         // A capture that failed to composite can come back uniform in
         // any color; nothing on a real screen is pixel-uniform.
         val s = IntArray(500) { 0xFF123456.toInt() }
-        assertTrue(ScreenCapture.isBlockedSamples(s))
+        assertTrue(ScreenshotPixels.isBlockedSamples(s))
     }
 
     @Test
     fun emptySamplesReadAsBlocked() {
-        assertTrue(ScreenCapture.isBlockedSamples(IntArray(0)))
+        assertTrue(ScreenshotPixels.isBlockedSamples(IntArray(0)))
     }
 
     @Test
     fun mostlyBlackWithSomeContentIsNotBlocked() {
         // Sparse but real content, like text on a dark-mode screen.
         val s = samples(black, black, black, black, black, white, black, black)
-        assertFalse(ScreenCapture.isBlockedSamples(s))
+        assertFalse(ScreenshotPixels.isBlockedSamples(s))
     }
 
     @Test
@@ -50,12 +50,12 @@ class BlockedCaptureTest {
         // case: uniformity broken but content under 0.3%.
         val s = IntArray(1000) { black }
         s[999] = 0xFF010101.toInt() // different value, still near-black
-        assertTrue(ScreenCapture.isBlockedSamples(s))
+        assertTrue(ScreenshotPixels.isBlockedSamples(s))
     }
 
     @Test
     fun busyLightScreenIsNotBlocked() {
         val s = IntArray(10_000) { if (it % 40 == 0) black else white }
-        assertFalse(ScreenCapture.isBlockedSamples(s))
+        assertFalse(ScreenshotPixels.isBlockedSamples(s))
     }
 }

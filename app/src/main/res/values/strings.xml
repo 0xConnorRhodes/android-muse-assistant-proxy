@@ -6,6 +6,7 @@
     <string name="notif_send_failed_title">Voice message not sent</string>
     <string name="notif_send_failed_text">A voice message to Muse could not be uploaded after repeated attempts.</string>
     <string name="shortcut_settings">Settings</string>
+    <string name="accessibility_service_description">Takes a screenshot for Muse Assistant Proxy voice notes when you tap Screenshot and no session screenshot is available. It only captures at that moment; it does not read window content.</string>
 
     <!-- SMS proxy notifications -->
     <string name="sms_channel_pending_name">SMS needing approval</string>

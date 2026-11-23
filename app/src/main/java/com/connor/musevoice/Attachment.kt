@@ -6,7 +6,8 @@ import java.io.File
 
 /**
  * The one optional visual attachment on a voice note: a photo (rear
- * camera) or a screenshot (media projection). One attachment per clip,
+ * camera) or a screenshot (session-start screenshot, or the
+ * accessibility fallback capture). One attachment per clip,
  * never both — the recording screen hides both buttons while one is
  * attached, and switching types means deleting first.
  *

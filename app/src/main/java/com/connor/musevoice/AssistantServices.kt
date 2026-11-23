@@ -1,11 +1,15 @@
 package com.connor.musevoice
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionService
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
+import android.util.Log
 
 /**
  * Assistant qualification, phone-style stack. An app is selectable as
@@ -36,12 +40,88 @@ private class MuseVoiceSession(
     private val service: MuseVoiceSessionService,
 ) : VoiceInteractionSession(service) {
 
+    private val handler = Handler(Looper.getMainLooper())
+    private var finished = false
+
+    // If the system promised a screenshot but never delivers it, the
+    // session must still end so the recording flow owns the screen.
+    private val finishFallback = Runnable { finishOnce() }
+
+    private fun finishOnce() {
+        if (finished) return
+        finished = true
+        handler.removeCallbacks(finishFallback)
+        finish()
+    }
+
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
+        // A new session: any previous session's screenshot is stale.
+        StartScreenshot.beginSession()
         val intent = Intent(service, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         service.startActivity(intent)
-        finish()
+
+        // The primary screenshot source (v7): when the system shows
+        // this session with SHOW_WITH_SCREENSHOT, it hands us a
+        // screenshot of the currently focused activity — the page
+        // Connor was on before he invoked the assistant — via
+        // onHandleScreenshot. Keep the session alive until it lands
+        // (or the fallback timer fires) and hold the bitmap in memory
+        // for the recording flow; the Screenshot button then attaches
+        // it with one tap and no UI of any kind. When the flag is
+        // absent, or the screenshot context is disabled (by the user
+        // or the system), there is nothing to wait for: finish now
+        // and the Screenshot button uses the accessibility fallback.
+        val wantsScreenshot = flags and SHOW_WITH_SCREENSHOT != 0
+        val disabled = try {
+            (disabledShowContext or userDisabledShowContext) and SHOW_WITH_SCREENSHOT != 0
+        } catch (e: Throwable) {
+            // getUserDisabledShowContext is newer than getDisabledShowContext;
+            // on an older platform the linkage failure must not kill the
+            // session — treat the screenshot as not disabled and let
+            // onHandleScreenshot (or its absence) decide.
+            Log.w(TAG, "showContextCheckFailed: $e")
+            false
+        }
+        Log.i(
+            TAG,
+            "onShow flags=$flags wantsScreenshot=$wantsScreenshot screenshotDisabled=$disabled",
+        )
+        if (ScreenshotChooser.hasUsableStartScreenshot(wantsScreenshot, disabled)) {
+            handler.postDelayed(finishFallback, SCREENSHOT_WAIT_MS)
+        } else {
+            finishOnce()
+        }
+    }
+
+    override fun onHandleScreenshot(screenshot: Bitmap?) {
+        super.onHandleScreenshot(screenshot)
+        if (screenshot != null) {
+            // Copy: the delivered bitmap's lifetime past this callback
+            // is not ours to assume, and the holder keeps it for the
+            // whole recording.
+            val copy = try {
+                screenshot.copy(screenshot.config ?: Bitmap.Config.ARGB_8888, false)
+            } catch (e: Exception) {
+                Log.w(TAG, "startScreenshotCopyFailed: $e")
+                null
+            }
+            if (copy != null) StartScreenshot.store(copy)
+        } else {
+            Log.i(TAG, "startScreenshotNull")
+        }
+        finishOnce()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacks(finishFallback)
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val TAG = "MuseVoiceSession"
+        const val SCREENSHOT_WAIT_MS = 1500L
     }
 }
 
