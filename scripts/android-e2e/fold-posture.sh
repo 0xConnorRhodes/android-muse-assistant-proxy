@@ -115,7 +115,19 @@ attach_and_check() { # TAG
 screenshot_and_check() { # TAG
     local tag="$1"
     e2e_tap_text "Attach screenshot"
-    e2e_wait_text "Attached screenshot" 15
+    local attached=0
+    for i in $(seq 1 50); do
+        if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
+        sleep 0.5
+    done
+    if [ "$attached" != 1 ]; then
+        # Evidence before failing: which branch did the tap take?
+        adb_e logcat -d > "$E2E_OUT/logcat-fold-$tag.txt" 2>/dev/null || true
+        echo "e2e: FAIL — screenshot tap never attached ($tag); app log tail:" >&2
+        grep -E "MuseVoice" "$E2E_OUT/logcat-fold-$tag.txt" | tail -20 >&2 || true
+        e2e_screenshot "99-fold-screenshot-timeout-$tag"
+        exit 1
+    fi
     if e2e_text_on_screen "Attach screenshot"; then
         echo "e2e: FAIL — buttons visible while screenshot attached ($tag)" >&2
         exit 1
