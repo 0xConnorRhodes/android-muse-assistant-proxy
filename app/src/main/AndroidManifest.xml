@@ -6,6 +6,15 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Photo attachment: rear camera only, requested once on the first
+         launch after the attachment update. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Screenshot attachment: MediaProjection. Android 14+ requires the
+         projection to be obtained while a mediaProjection-type foreground
+         service is running (CaptureService), hence these two. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- The one user-facing notification: a clip that never made it to the
          server. Requested alongside RECORD_AUDIO on the first launcher open. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -30,7 +39,8 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:excludeFromRecents="true">
+            android:excludeFromRecents="true"
+            android:theme="@style/AppTheme.Recording">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -146,6 +156,14 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/AppTheme.Dark" />
+
+        <!-- Screenshot attachment: the Android 14+ mediaProjection
+             foreground service. Exists only to be in the foreground while
+             a projection is live; the projection itself lives in code. -->
+        <service
+            android:name=".CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
 
         <!-- SMS settings: permission state + re-grant flow, active
              subscription, the no-ask list (contact search with

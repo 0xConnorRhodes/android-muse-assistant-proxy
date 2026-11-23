@@ -36,4 +36,10 @@ class HapticsTest {
         assertEquals(6, timings.size) // delay + 3 pulses + 2 gaps
         assertTrue(timings.drop(1).zipWithNext().all { (a, b) -> a > 0 && b > 0 })
     }
+
+    @Test
+    fun attachCueIsOneShortPulse() {
+        val timings = HapticPatterns.ATTACH.waveformTimings().toList()
+        assertEquals(listOf(0L, 40L), timings)
+    }
 }

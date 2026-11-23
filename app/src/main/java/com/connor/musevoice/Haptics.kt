@@ -23,6 +23,9 @@ internal object HapticPatterns {
 
     /** Tap-to-stop cue: the same Double pattern. */
     val STOP = HapticPattern(pulses = 2, lengthMs = 45, gapMs = 60)
+
+    /** Attach cue: one short tick when a photo/screenshot attaches. */
+    val ATTACH = HapticPattern(pulses = 1, lengthMs = 40, gapMs = 0)
 }
 
 internal data class HapticPattern(
@@ -53,6 +56,11 @@ internal object Haptics {
     /** Stopped cue: the tap registered and the clip is on its way. */
     fun recordingStopped(context: Context) {
         play(context, HapticPatterns.STOP, "recordingStopped")
+    }
+
+    /** Attach cue: the photo/screenshot is on the recording. */
+    fun attachTick(context: Context) {
+        play(context, HapticPatterns.ATTACH, "attachTick")
     }
 
     /**

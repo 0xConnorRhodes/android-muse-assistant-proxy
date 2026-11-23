@@ -13,7 +13,19 @@
 PKG="${E2E_PKG:?}"
 
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
+adb_e shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
+# Later-launch semantics for the 2026-11 attachment update: seed the
+# one-time-asked flag (while the app is dead) so no consent dialog
+# blocks the recording screen on a fresh AVD.
+cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="attachment_perms_asked" value="true" />
+</map>
+XML
+adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
+adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null 2>&1 || true
 
 posture() { # 0 = folded (CLOSED), 2 = unfolded (OPENED)
     adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9'
@@ -61,11 +73,34 @@ launch_and_check() { # TAG — (re)launch to the recording screen, then
     done
     e2e_assert_text "Recording"
     e2e_assert_text "Tap to stop and send"
+    # The attachment buttons render the same stack (Photo upper,
+    # Screenshot lower) in every posture.
+    e2e_assert_text "Attach photo"
+    e2e_assert_text "Attach screenshot"
     # Headline sits below the status bar in this posture.
     e2e_assert_below_status_bar "Recording"
     capture "$tag-recording"
     e2e_assert_status_bar_legible "$E2E_OUT/$tag-recording.png" "$tag"
     echo "e2e: $tag posture OK ($(adb_e shell wm size | tail -1))"
+}
+
+# Attach a photo and check the bar + still-legible bars in this posture.
+attach_and_check() { # TAG
+    local tag="$1"
+    e2e_tap_text "Attach photo"
+    sleep 3 # camera stream up
+    read W H <<<"$(e2e_disp_size)"
+    adb_e shell input tap $((W / 2)) $((H / 2)) # tap anywhere = capture
+    e2e_wait_text "Attached photo" 15
+    if e2e_text_on_screen "Attach photo"; then
+        echo "e2e: FAIL — buttons visible while attached ($tag)" >&2
+        exit 1
+    fi
+    capture "$tag-attached"
+    e2e_assert_status_bar_legible "$E2E_OUT/$tag-attached.png" "$tag-attached"
+    e2e_tap_text "Delete attachment"
+    e2e_wait_text "Attach photo" 5
+    echo "e2e: $tag attachment bar OK"
 }
 
 # Reset any stale posture override from a failed earlier run, then start
@@ -74,12 +109,14 @@ adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
 set_posture unfold
 launch_and_check 01-unfolded
+attach_and_check 01-unfolded
 
 # Cycle fold -> unfold -> fold -> unfold -> fold, relaunching (each fold
 # transition recreates the activity); inset bugs are stateful and can
 # appear on the third cycle.
 set_posture fold
 launch_and_check 02-folded
+attach_and_check 02-folded
 set_posture unfold
 launch_and_check 03-unfolded-again
 set_posture fold
@@ -87,5 +124,8 @@ launch_and_check 04-folded-again
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
+adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+sleep 1
+adb_e shell run-as "$PKG" sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg' >/dev/null 2>&1 || true
 
-echo "fold-posture OK: 4 posture passes, all legible, content below the status bar"
+echo "fold-posture OK: 4 posture passes, buttons + attachment bar in both, all legible"

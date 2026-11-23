@@ -10,6 +10,19 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
+    <!-- The recording screen itself: TRANSLUCENT. The screenshot
+         capture hides the app by drawing nothing for a beat, and the
+         projection can only see through the window if the window is a
+         translucent surface with a transparent background. Cold start
+         shows the app underneath for a frame instead of the old opaque
+         red flash; Compose paints the red immediately after. -->
+    <style name="AppTheme.Recording" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
     <!-- Same dark window as the recording screen's fallback gray, for
          the SMS screens (review, failure) and settings, whose first
          frame is dark gray, not red. -->

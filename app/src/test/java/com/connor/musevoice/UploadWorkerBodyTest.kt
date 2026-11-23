@@ -1,0 +1,79 @@
+package com.connor.musevoice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * Pins the multipart wire format of the upload: the parts the server
+ * parses (clip_id, source=phone, audio/ogg) and the image part that
+ * rides along when an attachment exists. The server's wear_voice tests
+ * pin the same contract from the receiving side.
+ */
+class UploadWorkerBodyTest {
+
+    private fun partValues(body: String, name: String): List<String> {
+        // Splits on boundaries and picks out one part's payload.
+        val parts = body.split("--musevoice-boundary")
+        return parts.mapNotNull { part ->
+            val marker = "name=\"$name\""
+            if (marker !in part) return@mapNotNull null
+            // Payload is everything after the first blank line (CRLF CRLF),
+            // minus the trailing CRLF.
+            val payloadStart = part.indexOf("\r\n\r\n")
+            if (payloadStart < 0) return@mapNotNull null
+            part.substring(payloadStart + 4).removeSuffix("\r\n")
+        }
+    }
+
+    @Test
+    fun audioOnlyBodyHasClipIdSourceAndAudio() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-1", audio, null),
+            Charsets.UTF_8,
+        )
+        assertEquals(listOf("clip-1"), partValues(body, "clip_id"))
+        assertEquals(listOf("phone"), partValues(body, "source"))
+        assertEquals(listOf("AUDIO"), partValues(body, "file"))
+        assertTrue("filename=\"clip-1.ogg\"" in body)
+        assertTrue("Content-Type: audio/ogg" in body)
+        assertTrue(body.trimEnd().endsWith("--musevoice-boundary--"))
+        audio.delete()
+    }
+
+    @Test
+    fun imageRidesTheBodyWhenPresent() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val image = File.createTempFile("clip", ".jpg").apply { writeBytes("JPGDATA".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-2", audio, image),
+            Charsets.UTF_8,
+        )
+        assertEquals(listOf("JPGDATA"), partValues(body, "image"))
+        assertTrue("name=\"image\"" in body)
+        assertTrue("Content-Type: image/jpeg" in body)
+        // Audio still intact alongside.
+        assertEquals(listOf("AUDIO"), partValues(body, "file"))
+        audio.delete()
+        image.delete()
+    }
+
+    @Test
+    fun binaryAudioBytesSurviveVerbatim() {
+        val raw = ByteArray(256) { (it % 251 + 1).toByte() } // no CRLF bytes
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes(raw) }
+        val bytes = UploadWorker.buildMultipartBody("musevoice-boundary", "clip-3", audio, null)
+        // ISO-8859-1 maps bytes 1:1 to chars, so string offsets are byte
+        // offsets. Find the payload between the file part's blank line
+        // and the next boundary; compare byte-for-byte.
+        val text = String(bytes, Charsets.ISO_8859_1)
+        val fileHeader = text.indexOf("name=\"file\"")
+        val headerEnd = text.indexOf("\r\n\r\n", fileHeader)
+        val boundaryStart = text.lastIndexOf("--musevoice-boundary")
+        val payload = bytes.copyOfRange(headerEnd + 4, boundaryStart - 2) // minus CRLF
+        assertTrue("audio payload altered", payload.contentEquals(raw))
+        audio.delete()
+    }
+}

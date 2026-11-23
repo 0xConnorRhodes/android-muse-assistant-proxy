@@ -36,4 +36,12 @@ class ClipStoreTest {
         assertTrue("aaa.ogg" in ids.map { ClipStore.fileFor(context, it).name })
         assertEquals(setOf("aaa", "bbb"), ids.toSet())
     }
+
+    @Test
+    fun attachmentFileIsClipNamedJpgInThePendingDir() {
+        val clipId = ClipStore.newClipId()
+        val file = attachmentFile(context, clipId)
+        assertEquals("pending", file.parentFile?.name)
+        assertEquals("$clipId.jpg", file.name)
+    }
 }

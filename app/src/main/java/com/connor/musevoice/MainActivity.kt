@@ -1,12 +1,16 @@
 package com.connor.musevoice
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -17,19 +21,33 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,17 +57,25 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -58,6 +84,7 @@ import com.connor.musevoice.remote.SmsCommands
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.sqrt
 import java.io.File
 
@@ -70,6 +97,10 @@ internal val RecordingRed = Color(0xFF8E1F1F)
 /** Level-meter bar count and shape. */
 internal const val METER_BARS = 28
 internal const val AMP_MAX = 32767
+
+/** Where the first-launch permission flag lives. */
+private const val PREFS = "muse_voice"
+private const val PREF_ASKED_ATTACHMENT_PERMS = "attachment_perms_asked"
 
 internal sealed interface UiState {
     data object NeedPermission : UiState
@@ -86,6 +117,11 @@ internal sealed interface UiState {
  * Seeding NeedPermission and correcting it from a LaunchedEffect put
  * the gray permission screen on every launch for as long as the first
  * effect took to run (the watch app's v5 lesson).
+ *
+ * On the first launch after the attachment update (no prefs flag yet)
+ * the first frame is still the recording screen when the mic is in
+ * hand; the camera/consent asks then ride over it and recording starts
+ * as soon as they are answered. Later launches never ask.
  */
 internal fun initialUiState(permissionGranted: Boolean): UiState =
     if (permissionGranted) UiState.Recording else UiState.NeedPermission
@@ -151,6 +187,12 @@ internal object RecordFocus {
  * back gesture discards: recorder stopped, clip file deleted, nothing
  * enqueued. The queue runs on with no UI: WorkManager owns the clip
  * from the moment it is enqueued.
+ *
+ * Attachments (the 2026-11 photo/screenshot update): one optional
+ * image rides the recording — a rear-camera photo from the full-screen
+ * viewfinder, or a screenshot of whatever is underneath. The queue
+ * carries the image with the audio; see UploadWorker and
+ * ScreenCapture.
  */
 class MainActivity : ComponentActivity() {
 
@@ -192,11 +234,16 @@ class MainActivity : ComponentActivity() {
         // Catch-all: if anything tears the activity down mid-recording,
         // the focus goes back so paused media resumes.
         RecordFocus.abandon(this)
+        // The screen-capture projection belongs to this session only.
+        ScreenCapture.teardown()
         super.onDestroy()
     }
 
-    /** Starts the recorder; true when it is actually running. */
-    fun startRecording(onError: (String) -> Unit): Boolean {
+    /**
+     * Starts the recorder; returns the clip id when it is actually
+     * running (the attachment, if any, is keyed to it), null otherwise.
+     */
+    fun startRecording(onError: (String) -> Unit): String? {
         val clipId = ClipStore.newClipId()
         val file = ClipStore.fileFor(this, clipId)
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -225,7 +272,7 @@ class MainActivity : ComponentActivity() {
             file.delete()
             RecordFocus.abandon(this)
             onError("Could not start recording")
-            return false
+            return null
         }
         recorder = rec
         currentClipId = clipId
@@ -236,13 +283,15 @@ class MainActivity : ComponentActivity() {
         // launcher tap and the assist-gesture launch (the session
         // starts this activity) alike.
         Haptics.recordingStarted(this)
-        return true
+        return clipId
     }
 
     /**
      * Stops the recorder and queues the clip for upload. The enqueue
      * completes before this returns, so the caller can finish the
-     * activity right away and leave the upload to WorkManager.
+     * activity right away and leave the upload to WorkManager. Any
+     * attachment stays on disk: the queue carries it with the clip and
+     * deletes both only when the server accepts.
      */
     fun stopAndSend() {
         val rec = recorder ?: return
@@ -259,6 +308,7 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             // Too short to be a valid clip; drop it.
             file?.delete()
+            clipId?.let { attachmentFile(this, it).delete() }
             rec.release()
             throw e
         }
@@ -269,13 +319,14 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Stops the recorder and deletes the clip WITHOUT queueing an
-     * upload. This is the back-gesture path: a discarded recording
-     * must never be sent.
+     * Stops the recorder and deletes the clip (and any attachment)
+     * WITHOUT queueing an upload. This is the back-gesture path: a
+     * discarded recording must never be sent.
      */
     fun discardRecording() {
         val rec = recorder ?: return
         recorder = null
+        val clipId = currentClipId
         val file = currentFile
         currentClipId = null
         currentFile = null
@@ -287,6 +338,7 @@ class MainActivity : ComponentActivity() {
         }
         rec.release()
         file?.delete()
+        clipId?.let { attachmentFile(this, it).delete() }
         Log.i("MuseVoice", "recordingDiscarded: clip file deleted, upload not enqueued")
     }
 
@@ -309,6 +361,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MuseVoiceScreen(activity: MainActivity) {
     val context = LocalContext.current
+    val appContext = context.applicationContext
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     // Read the permission synchronously so the first frame is already
     // the right screen (see initialUiState). checkSelfPermission is a
     // local lookup, cheap enough to run during the first composition.
@@ -329,6 +384,33 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     var levels by remember { mutableStateOf(List(METER_BARS) { 0f }) }
     val currentState by rememberUpdatedState(state)
     val currentRecorderLive by rememberUpdatedState(recorderLive)
+
+    // --- attachment state ------------------------------------------------
+    // The clip id the attachment is keyed to (null until recording runs).
+    var clipId by remember { mutableStateOf<String?>(null) }
+    // One attachment total: a photo OR a screenshot, never both.
+    var attachment by remember { mutableStateOf<AttachmentKind?>(null) }
+    var cameraActive by remember { mutableStateOf(false) }
+    // While true the app draws NOTHING: the translucent window lets the
+    // media projection see the app underneath for the screenshot.
+    var captureHiding by remember { mutableStateOf(false) }
+    // The "Screenshot blocked" / "Camera blocked" pill; fades on its own.
+    var blockedNotice by remember { mutableStateOf<String?>(null) }
+    val thumbFile by rememberUpdatedState(
+        clipId?.let { attachmentFile(appContext, it) }.takeIf { attachment != null }
+    )
+
+    // --- first-launch permission flow ------------------------------------
+    // Set while the up-front asks are outstanding: recording starts only
+    // after they are answered (with no extra tap).
+    var waitingToBegin by remember { mutableStateOf(false) }
+    // The capture to run once the per-session screen-capture consent
+    // comes back granted (Android 14+ re-asks per session).
+    var pendingCapture by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    fun showBlocked(message: String) {
+        blockedNotice = message
+    }
 
     fun finishRecording(fromTap: Boolean) {
         // Stopped cue (tap only): vibrate first, so the feedback says
@@ -352,8 +434,9 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     fun beginRecording() {
         elapsedMs = 0
         levels = List(METER_BARS) { 0f }
+        clipId = activity.startRecording { msg -> state = UiState.Error(msg) }
+        recorderLive = clipId != null
         state = UiState.Recording
-        recorderLive = activity.startRecording { msg -> state = UiState.Error(msg) }
         activity.setMaxDurationListener {
             // Cap reached: send what we have, without the tap cue.
             finishRecording(fromTap = false)
@@ -367,23 +450,141 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         activity.finish()
     }
 
+    fun captureScreenshot() {
+        val id = clipId ?: return
+        captureHiding = true
+        scope.launch {
+            // Let the empty composition paint and the display composite,
+            // so the projection sees the app underneath, not us.
+            delay(350)
+            val bitmap = ScreenCapture.captureOnce(appContext)
+            captureHiding = false
+            val blocked = bitmap == null || ScreenCapture.isBlockedCapture(bitmap)
+            if (blocked) {
+                Log.i("MuseVoice", "screenshotBlocked: capture empty or uniform")
+                showBlocked("Screenshot blocked")
+            } else if (saveAttachmentBitmap(appContext, id, bitmap)) {
+                attachment = AttachmentKind.SCREENSHOT
+                Haptics.attachTick(context)
+            } else {
+                Log.i("MuseVoice", "screenshotSaveFailed")
+                showBlocked("Screenshot blocked")
+            }
+        }
+    }
+
+    val consentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result: ActivityResult ->
+        val granted = result.resultCode == Activity.RESULT_OK && result.data != null
+        val captureNext = pendingCapture
+        pendingCapture = null
+        scope.launch {
+            if (granted) {
+                ScreenCapture.onConsentGranted(
+                    appContext, result.resultCode, result.data!!
+                )
+            } else {
+                Log.i("MuseVoice", "screenCaptureConsentDenied")
+            }
+            when {
+                captureNext != null ->
+                    if (granted) captureNext() else showBlocked("Screenshot blocked")
+                waitingToBegin -> {
+                    // Consent answered (granted or not): recording starts,
+                    // no extra tap. A denial only means the Screenshot
+                    // button will re-ask on its next tap.
+                    waitingToBegin = false
+                    beginRecording()
+                }
+            }
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         // POST_NOTIFICATIONS rides along on first open (one dialog) so
-        // the failed-send notification can post; only the mic gates
-        // the flow.
+        // the failed-send notification can post; CAMERA rides along on
+        // the first launch after the attachment update. Only the mic
+        // gates the flow.
         if (grants[Manifest.permission.RECORD_AUDIO] == true) {
-            beginRecording()
+            if (waitingToBegin) {
+                // First launch: the screen-capture consent is the last
+                // ask; recording starts the moment it is answered.
+                consentLauncher.launch(
+                    context.getSystemService(MediaProjectionManager::class.java)
+                        .createScreenCaptureIntent()
+                )
+            } else {
+                beginRecording()
+            }
         } else {
+            waitingToBegin = false
             state = UiState.Denied
+        }
+    }
+
+    fun onScreenshotTap() {
+        if (!currentRecorderLive) return
+        if (ScreenCapture.hasLiveProjection()) {
+            captureScreenshot()
+        } else {
+            // No live projection: the platform's per-session consent
+            // dialog (Android 14+) is the only way to get one.
+            pendingCapture = { captureScreenshot() }
+            consentLauncher.launch(
+                context.getSystemService(MediaProjectionManager::class.java)
+                    .createScreenCaptureIntent()
+            )
+        }
+    }
+
+    fun onPhotoTap() {
+        val cameraGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (cameraGranted) {
+            cameraActive = true
+        } else {
+            Log.i("MuseVoice", "photoBlocked: CAMERA not granted")
+            showBlocked("Camera blocked")
         }
     }
 
     LaunchedEffect(Unit) {
         if (started) return@LaunchedEffect
         started = true
-        if (permissionGranted) {
+        val firstLaunch = !prefs.getBoolean(PREF_ASKED_ATTACHMENT_PERMS, false)
+        val cameraGranted = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (firstLaunch) {
+            // One-time ask, BEFORE recording starts: camera permission
+            // and screen-capture consent (the mic and notifications
+            // dialogs go out in the same pass if the mic is missing).
+            // After Connor answers, recording starts with no extra tap.
+            prefs.edit().putBoolean(PREF_ASKED_ATTACHMENT_PERMS, true).apply()
+            waitingToBegin = true
+            if (!permissionGranted) {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.RECORD_AUDIO,
+                        Manifest.permission.CAMERA,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    )
+                )
+            } else if (!cameraGranted) {
+                permissionLauncher.launch(
+                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS)
+                )
+            } else {
+                consentLauncher.launch(
+                    context.getSystemService(MediaProjectionManager::class.java)
+                        .createScreenCaptureIntent()
+                )
+            }
+        } else if (permissionGranted) {
             beginRecording()
         } else {
             permissionLauncher.launch(
@@ -415,32 +616,76 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         }
     }
 
-    // Back gesture discards: stop the recorder, delete the clip file,
-    // enqueue nothing, close.
+    // The blocked pill fades on its own; no tap to dismiss.
+    LaunchedEffect(blockedNotice) {
+        if (blockedNotice != null) {
+            delay(2600)
+            blockedNotice = null
+        }
+    }
+
+    // Back gesture: in the camera viewfinder it returns to the
+    // recording screen (the recording is NOT cancelled, no photo);
+    // on the recording screen it discards the recording AND any
+    // attachment and sends nothing.
     BackHandler {
+        if (cameraActive) {
+            cameraActive = false
+            return@BackHandler
+        }
         if (currentState is UiState.Recording && currentRecorderLive) {
             activity.discardRecording()
         }
         activity.finish()
     }
 
-    when (val s = state) {
-        UiState.Recording -> RecordingScreen(
-            elapsedMs = elapsedMs,
-            levels = levels,
-            onTap = {
-                if (currentRecorderLive) finishRecording(fromTap = true)
-            },
-        )
-        UiState.NeedPermission -> MessageScreen(
-            headline = "Mic permission",
-            subline = "Allow the microphone to record voice messages.",
-        )
-        UiState.Denied -> MessageScreen(
-            headline = "Permission denied",
-            subline = "Grant the microphone permission in Settings, then open Muse Assistant Proxy again.",
-        )
-        is UiState.Error -> MessageScreen(headline = "Problem", subline = s.message)
+    Box(Modifier.fillMaxSize()) {
+        when {
+            // Screenshot in flight: draw nothing, so the projection
+            // captures the app underneath. Recording keeps running.
+            captureHiding -> Box(Modifier.fillMaxSize())
+            cameraActive && clipId != null -> CameraCaptureScreen(
+                elapsedMs = elapsedMs,
+                outputFile = attachmentFile(appContext, clipId!!),
+                onPhotoTaken = {
+                    cameraActive = false
+                    attachment = AttachmentKind.PHOTO
+                    Haptics.attachTick(context)
+                },
+                onCaptureFailed = {
+                    // Stay in the viewfinder so the next tap can retry;
+                    // the recording was never touched.
+                    showBlocked("Camera blocked")
+                },
+            )
+            else -> when (val s = state) {
+                UiState.Recording -> RecordingScreen(
+                    elapsedMs = elapsedMs,
+                    levels = levels,
+                    attachment = attachment,
+                    thumbFile = thumbFile,
+                    onTap = {
+                        if (currentRecorderLive) finishRecording(fromTap = true)
+                    },
+                    onPhoto = { onPhotoTap() },
+                    onScreenshot = { onScreenshotTap() },
+                    onDeleteAttachment = {
+                        clipId?.let { attachmentFile(appContext, it).delete() }
+                        attachment = null
+                    },
+                )
+                UiState.NeedPermission -> MessageScreen(
+                    headline = "Mic permission",
+                    subline = "Allow the microphone to record voice messages.",
+                )
+                UiState.Denied -> MessageScreen(
+                    headline = "Permission denied",
+                    subline = "Grant the microphone permission in Settings, then open Muse Assistant Proxy again.",
+                )
+                is UiState.Error -> MessageScreen(headline = "Problem", subline = s.message)
+            }
+        }
+        BlockedNotice(blockedNotice, Modifier.align(Alignment.Center))
     }
 }
 
@@ -448,7 +693,12 @@ private fun MuseVoiceScreen(activity: MainActivity) {
 private fun RecordingScreen(
     elapsedMs: Long,
     levels: List<Float>,
+    attachment: AttachmentKind?,
+    thumbFile: File?,
     onTap: () -> Unit,
+    onPhoto: () -> Unit,
+    onScreenshot: () -> Unit,
+    onDeleteAttachment: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -492,9 +742,174 @@ private fun RecordingScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.7f),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(bottom = 32.dp),
+                // Lift the hint above the attachment bar; the bar owns
+                // the bottom edge while an attachment is on the note.
+                modifier = Modifier.padding(bottom = if (attachment == null) 32.dp else 128.dp),
             )
         }
+        if (attachment == null) {
+            // Two large icon-only buttons in the thumb arc, right side:
+            // Photo upper, Screenshot lower. Same stack in both
+            // postures. While an attachment exists both hide — one
+            // attachment per note, delete first to switch.
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                AttachButton(
+                    painter = painterResource(R.drawable.ic_btn_camera),
+                    description = "Attach photo",
+                    onClick = onPhoto,
+                )
+                Spacer(Modifier.height(14.dp))
+                AttachButton(
+                    painter = painterResource(R.drawable.ic_btn_screenshot),
+                    description = "Attach screenshot",
+                    onClick = onScreenshot,
+                )
+            }
+        } else {
+            AttachmentBar(
+                kind = attachment,
+                thumb = rememberAttachmentThumb(thumbFile),
+                onDelete = onDeleteAttachment,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 18.dp),
+            )
+        }
+    }
+}
+
+/** A large round icon-only button on the recording screen. */
+@Composable
+private fun AttachButton(painter: Painter, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.16f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painter,
+            contentDescription = description,
+            tint = Color.White,
+            modifier = Modifier.size(30.dp),
+        )
+    }
+}
+
+/**
+ * The attachment bar along the bottom: thumbnail left, big X right.
+ * Tapping the X deletes immediately (buttons come back); tapping the
+ * thumbnail or the bar does nothing — not delete, not send.
+ */
+@Composable
+private fun AttachmentBar(
+    kind: AttachmentKind,
+    thumb: ImageBitmap?,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(24.dp))
+            // Swallow taps on the bar itself: a stray tap must not send.
+            .clickable(onClick = {})
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (thumb != null) {
+            Image(
+                bitmap = thumb,
+                contentDescription = if (kind == AttachmentKind.PHOTO) {
+                    "Attached photo"
+                } else {
+                    "Attached screenshot"
+                },
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            // Decoding: hold the slot so the bar does not jump.
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.12f)),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.18f))
+                .clickable(onClick = onDelete),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Delete attachment",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+    }
+}
+
+/** Decodes the attachment file small, off the main thread, once. */
+@Composable
+private fun rememberAttachmentThumb(file: File?): ImageBitmap? {
+    var bitmap by remember(file) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(file) {
+        if (file == null || !file.isFile) {
+            bitmap = null
+            return@LaunchedEffect
+        }
+        bitmap = withContext(Dispatchers.IO) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            var longSide = maxOf(bounds.outWidth, bounds.outHeight)
+            while (longSide > 512) {
+                sample *= 2
+                longSide /= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+        }
+    }
+    return bitmap
+}
+
+/** Transient pill ("Screenshot blocked"); fades, no tap needed. */
+@Composable
+private fun BlockedNotice(message: String?, modifier: Modifier = Modifier) {
+    // Keep the text through the fade-out.
+    var lastMessage by remember { mutableStateOf<String?>(null) }
+    if (message != null) lastMessage = message
+    AnimatedVisibility(
+        visible = message != null,
+        modifier = modifier,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        Text(
+            text = lastMessage.orEmpty(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 24.dp, vertical = 14.dp),
+        )
     }
 }
 

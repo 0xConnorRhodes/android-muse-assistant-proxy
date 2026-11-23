@@ -17,6 +17,17 @@ PKG="${E2E_PKG:?}"
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+# Later-launch semantics for the 2026-11 attachment update: seed the
+# one-time-asked flag (while the app is dead) so no consent dialog
+# blocks the assist-triggered recording on a fresh AVD.
+cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="attachment_perms_asked" value="true" />
+</map>
+XML
+adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
+adb_e shell run-as "$PKG" sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml' >/dev/null 2>&1 || true
 
 # Manifest facts, straight from the installed package: the picker and
 # the assistant role enumerate exactly these.

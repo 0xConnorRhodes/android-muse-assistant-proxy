@@ -43,9 +43,22 @@ adb_e shell input keyevent KEYCODE_WAKEUP >/dev/null
 adb_e shell wm dismiss-keyguard >/dev/null
 
 adb_e shell pm clear "$PKG" >/dev/null
-for p in SEND_SMS POST_NOTIFICATIONS READ_CONTACTS READ_PHONE_STATE; do
+for p in SEND_SMS POST_NOTIFICATIONS READ_CONTACTS READ_PHONE_STATE RECORD_AUDIO CAMERA; do
     adb_e shell pm grant "$PKG" "android.permission.$p" >/dev/null 2>&1 || true
 done
+
+# Attachment update (2026-11): MainActivity open must go straight to
+# recording — seed the one-time-asked flag so the flush open never
+# pulls up the camera permission or screen-capture consent dialogs on
+# this freshly cleared package.
+cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="attachment_perms_asked" value="true" />
+</map>
+XML
+adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/muse_voice.xml >/dev/null
+adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/muse_voice.xml shared_prefs/muse_voice.xml" >/dev/null
 
 # Seed the no-ask list directly (one number). The settings UI gets its own
 # legs below; state seeding keeps the command battery focused.

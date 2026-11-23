@@ -1,0 +1,167 @@
+package com.connor.musevoice
+
+import android.content.Context
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * The full-screen rear-camera viewfinder for the Photo button. The
+ * voice recording keeps running behind it (the activity owns the
+ * recorder, this composable only draws): a small red indicator and the
+ * elapsed timer sit at the top and nothing else is on screen — no
+ * shutter button, no hint text. Tapping anywhere takes the picture and
+ * returns to the recording screen with the photo attached; Back
+ * returns without a photo and without cancelling the recording.
+ */
+@Composable
+internal fun CameraCaptureScreen(
+    elapsedMs: Long,
+    outputFile: File,
+    onPhotoTaken: () -> Unit,
+    onCaptureFailed: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember { PreviewView(context) }
+    val imageCapture = remember {
+        ImageCapture.Builder()
+            // Still shot: flash mode is never set, so the flash is off.
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
+    }
+    var taking = remember { false }
+
+    LaunchedEffect(Unit) {
+        val provider = ProcessCameraProvider.getInstance(context).await(context)
+        provider.unbindAll()
+        val preview = Preview.Builder().build().also {
+            it.setSurfaceProvider(previewView.surfaceProvider)
+        }
+        provider.bindToLifecycle(
+            lifecycleOwner,
+            CameraSelector.DEFAULT_BACK_CAMERA, // rear only, by design
+            preview,
+            imageCapture,
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                ProcessCameraProvider.getInstance(context).get().unbindAll()
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = {
+                    if (taking) return@detectTapGestures
+                    taking = true
+                    imageCapture.targetRotation = previewView.display?.rotation
+                        ?: imageCapture.targetRotation
+                    imageCapture.takePicture(
+                        ContextCompat.getMainExecutor(context),
+                        object : ImageCapture.OnImageCapturedCallback() {
+                            override fun onCaptureSuccess(image: ImageProxy) {
+                                val ok = try {
+                                    val buf = image.planes[0].buffer
+                                    val bytes = ByteArray(buf.remaining())
+                                    buf.get(bytes)
+                                    outputFile.parentFile?.mkdirs()
+                                    outputFile.writeBytes(bytes)
+                                    true
+                                } catch (_: Exception) {
+                                    false
+                                } finally {
+                                    image.close()
+                                }
+                                taking = false
+                                if (ok) onPhotoTaken() else onCaptureFailed()
+                            }
+
+                            override fun onError(exception: ImageCaptureException) {
+                                taking = false
+                                onCaptureFailed()
+                            }
+                        },
+                    )
+                })
+            },
+    ) {
+        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        // The only overlay: live proof the recording never stopped.
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .background(RecordingRed, CircleShape),
+            )
+            Text(
+                text = formatElapsed(elapsedMs),
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.White,
+                modifier = Modifier.padding(start = 10.dp),
+            )
+        }
+    }
+}
+
+/** ListenableFuture.await() without pulling in the futures-ktx artifact. */
+private suspend fun <T> ListenableFuture<T>.await(context: Context): T =
+    suspendCancellableCoroutine { cont ->
+        addListener(
+            {
+                try {
+                    cont.resume(get())
+                } catch (e: Exception) {
+                    cont.resumeWithException(e)
+                }
+            },
+            ContextCompat.getMainExecutor(context),
+        )
+    }

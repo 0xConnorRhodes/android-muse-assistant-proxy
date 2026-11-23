@@ -106,6 +106,15 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.foundation:foundation")
 
+    // Photo attachment: CameraX preview + still capture (rear camera,
+    // flash off, tap anywhere). 1.4.x is the line that matches
+    // compileSdk 35.
+    val camerax = "1.4.1"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+
     // Offline upload queue: clips are sent by WorkManager once a network
     // path exists, with retry/backoff.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
