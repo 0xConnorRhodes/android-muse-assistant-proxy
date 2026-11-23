@@ -129,7 +129,9 @@ screenshot_and_check() { # TAG
     for i in $(seq 1 50); do
         if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
         if e2e_text_on_screen "Screenshot blocked"; then
-            echo "e2e: FAIL — screenshot tap came back blocked ($tag)" >&2
+            adb_e logcat -d > "$E2E_OUT/logcat-fold-$tag.txt" 2>/dev/null || true
+            echo "e2e: FAIL — screenshot tap came back blocked ($tag); app log tail:" >&2
+            grep -E "MuseVoice" "$E2E_OUT/logcat-fold-$tag.txt" | tail -20 >&2 || true
             e2e_screenshot "99-fold-screenshot-blocked-$tag"
             exit 1
         fi
