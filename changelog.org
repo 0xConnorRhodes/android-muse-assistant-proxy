@@ -2,6 +2,49 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Screenshot is now ONE tap, no consent dialog ever (v7)
+<2026-11-23 Mon>
+
+The v6 screenshot flow used MediaProjection, and Android 14+ makes
+that consent single-use: every assistant session's first Screenshot
+tap put up the system "entire screen or a single app" dialog and
+needed several taps through it. That flow is gone, completely.
+
+Now the Screenshot button attaches, with the one tap and nothing
+else to answer, the screenshot the system hands the assistant
+session when it opens: a picture of the page you were on before you
+long-pressed home. That is the page the feature always meant (the
+recording screen is full-screen, so the page underneath cannot
+change mid-recording). The image is held in memory only and is
+written to disk only when you tap Screenshot; if you never tap, it
+is discarded with the session.
+
+Fallback: if a session ever opens without that screenshot (or you
+launched the app from the launcher instead of the assistant
+gesture), the tap instead captures the current page through the
+app's accessibility service (AccessibilityService.takeScreenshot),
+with the recording window hidden for the beat, as before. That
+service does nothing else: its config cannot read window content,
+and it captures only at that moment. It is off until enabled once,
+in Settings > Accessibility > Installed apps > Muse Assistant
+Proxy, or over ADB:
+
+  adb shell settings put secure enabled_accessibility_services com.connor.musevoice/.MuseScreenshotAccessibilityService
+  adb shell settings put secure accessibility_enabled 1
+
+If neither source is available, or the page blocks capture
+(FLAG_SECURE), the tap shows the same fading "Screenshot blocked"
+pill as v6, attaches nothing, and the recording keeps running.
+
+Everything else is unchanged from v6: one attachment per note
+(photo OR screenshot), buttons hide while attached, the bottom bar
+with thumbnail and big X, haptic tick on attach, nothing saved to
+the gallery, the image rides the same upload as the audio. First
+launch now asks only camera + notifications (+ mic) before
+recording — there is no screen-capture ask anywhere anymore. The
+MediaProjection code, its foreground service, and its permissions
+are removed.
+
 * Photo and screenshot attachments on voice notes (v6)
 <2026-11-23 Mon>
 
