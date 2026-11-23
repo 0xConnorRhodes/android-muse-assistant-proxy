@@ -26,13 +26,14 @@ cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null 2>&1 || true
-# v7 screenshot fallback: enable the app's accessibility screenshot
-# service (the one-time enablement Connor does over ADB). These
-# launches are direct activity launches, so no session-start
-# screenshot exists and Screenshot taps exercise the fallback in both
-# postures.
-adb_e shell settings put secure enabled_accessibility_services "$PKG/.MuseScreenshotAccessibilityService" >/dev/null 2>&1 || true
-adb_e shell settings put secure accessibility_enabled 1 >/dev/null 2>&1 || true
+# v7 screenshot fallback: these launches are direct activity
+# launches, so no session-start screenshot exists and Screenshot taps
+# exercise the accessibility fallback in both postures. The service
+# is (re)enabled inside screenshot_and_check, AFTER the last
+# force-stop: launch_and_check force-stops the app before every
+# launch, and a force-stopped package's accessibility service does
+# not rebind on its own (platform behavior) — enabling earlier in
+# the scenario would leave the service dead at tap time.
 
 posture() { # 0 = folded (CLOSED), 2 = unfolded (OPENED)
     adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9'
@@ -114,6 +115,15 @@ attach_and_check() { # TAG
 # a direct launch) and check the bar + legible bars in this posture.
 screenshot_and_check() { # TAG
     local tag="$1"
+    # Toggle the accessibility service on (off first, so the settings
+    # change registers even if it was already listed): this is the
+    # one-time ADB enablement, done after launch_and_check's
+    # force-stop so the service is actually bound at tap time.
+    adb_e shell settings put secure enabled_accessibility_services "" >/dev/null 2>&1 || true
+    sleep 1
+    adb_e shell settings put secure enabled_accessibility_services "$PKG/.MuseScreenshotAccessibilityService" >/dev/null
+    adb_e shell settings put secure accessibility_enabled 1 >/dev/null
+    sleep 3
     e2e_tap_text "Attach screenshot"
     local attached=0
     for i in $(seq 1 50); do
