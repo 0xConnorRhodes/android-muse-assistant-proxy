@@ -2,6 +2,60 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Photo and screenshot attachments on voice notes (v6)
+<2026-11-23 Mon>
+
+A voice note can now carry ONE visual attachment: a rear-camera photo
+or a screenshot of whatever is on screen. On the recording screen, two
+icon-only buttons stacked on the right (Photo upper, Screenshot
+lower) — nothing else on the screen changed; a tap outside them still
+stops and sends, and Back still discards.
+
+Photo: full-screen rear-camera viewfinder, flash off, no controls, no
+hint text — tap anywhere to take the picture; the app returns to the
+recording screen with the photo attached. Back in the viewfinder
+returns without a photo and without cancelling the recording. A small
+red dot + elapsed timer at the top shows the voice recording never
+stopped (and the mic keeps recording throughout).
+
+Screenshot: the app hides for a beat, captures the page underneath
+with the platform's screen-capture projection, and returns with the
+screenshot attached; recording continues. If the underlying app blocks
+capture (FLAG_SECURE — the capture comes back black) or the user
+denies the consent dialog, a "Screenshot blocked" pill fades on its
+own, nothing attaches, and the recording keeps running. On Android
+14+ the screen-capture consent is per-session (the platform revokes it
+after each projection), so the consent dialog reappears on the first
+Screenshot tap of each assistant session; picking "Entire screen" in
+it makes the rest of the session one-tap. The up-front ask (below)
+covers the very first launch, where the same consent happens before
+recording starts.
+
+Attachment bar: while a photo/screenshot is attached, both buttons
+hide (one attachment per note — delete first to switch types) and a
+bar appears along the bottom: thumbnail left, big X right. The X
+deletes immediately and the buttons return; tapping the thumbnail or
+bar does nothing. A short haptic tick confirms an attach; captures are
+silent (no shutter sound in the clip).
+
+Permissions: on the first launch after this update only, the app asks
+for camera + notifications + the screen-capture consent BEFORE
+recording starts; recording starts automatically after the last
+answer. Later launches go straight to recording; a denied camera
+permission shows a "Camera blocked" pill when Photo is tapped, and a
+denied screen-capture consent re-asks on the next Screenshot tap
+(per-session platform rule above).
+
+Sending: unchanged — same queue, same /wear/voice endpoint and token,
+UUID dedupe, silent retries, one notification only on terminal
+failure, 10-minute cap. The image rides the SAME upload (keyed to the
+clip id on disk), so every retry carries both, and the file is deleted
+only when the server accepts. Nothing touches the phone gallery; the
+image lives app-private until the send succeeds. The middleware now
+accepts the image part and hands Muse the transcript plus the image's
+path on mainframe (the API server app v6-side change, same
+day).
+
 * Renamed to Muse Assistant Proxy; remote SMS sending with approval policy
 <2026-11-19 Thu>
 
