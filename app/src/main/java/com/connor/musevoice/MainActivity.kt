@@ -496,7 +496,24 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                     // Let the empty composition paint and the display
                     // composite, so the capture sees the app underneath.
                     delay(350)
-                    val bitmap = A11yScreenshot.capture()
+                    var bitmap = A11yScreenshot.capture()
+                    var attempts = 1
+                    // A capture that lands before the compositor has
+                    // presented the hidden window still shows our own
+                    // window (uniform red, which reads as blocked), and
+                    // an accessibility rebind can drop a capture
+                    // outright. Retry briefly before believing a
+                    // blocked result: a genuinely secure page stays
+                    // blocked across every attempt, so the pill is only
+                    // delayed by about a second there.
+                    while (
+                        attempts < 3 &&
+                        (bitmap == null || ScreenshotPixels.isBlockedCapture(bitmap))
+                    ) {
+                        delay(450)
+                        bitmap = A11yScreenshot.capture()
+                        attempts++
+                    }
                     captureHiding = false
                     if (bitmap == null) {
                         Log.i(
