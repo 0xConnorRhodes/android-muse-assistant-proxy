@@ -247,6 +247,10 @@ class MainActivity : ComponentActivity() {
     fun startRecording(onError: (String) -> Unit): String? {
         val clipId = ClipStore.newClipId()
         val file = ClipStore.fileFor(this, clipId)
+        // The clip's record-time stamp: captured once, at the moment
+        // recording starts, persisted with the clip, and sent on every
+        // upload attempt so the server can deliver in record order.
+        var recordedAtMs = 0L
         val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             MediaRecorder(this)
         } else {
@@ -267,6 +271,7 @@ class MainActivity : ComponentActivity() {
             // (Float Dictate's pattern); if the start fails below, the
             // catch gives it straight back.
             RecordFocus.request(this)
+            recordedAtMs = System.currentTimeMillis()
             rec.start()
         } catch (e: Exception) {
             rec.release()
@@ -278,6 +283,7 @@ class MainActivity : ComponentActivity() {
         recorder = rec
         currentClipId = clipId
         currentFile = file
+        ClipStore.stampRecordedAt(this, clipId, recordedAtMs)
         // Ready cue: the recorder is actually running, so Connor can
         // start dictating without looking. This is the one place
         // recording starts, so every entry point gets the cue: the
@@ -309,7 +315,10 @@ class MainActivity : ComponentActivity() {
         } catch (e: Exception) {
             // Too short to be a valid clip; drop it.
             file?.delete()
-            clipId?.let { attachmentFile(this, it).delete() }
+            clipId?.let {
+                attachmentFile(this, it).delete()
+                ClipStore.recordedAtFile(this, it).delete()
+            }
             rec.release()
             throw e
         }
@@ -339,7 +348,10 @@ class MainActivity : ComponentActivity() {
         }
         rec.release()
         file?.delete()
-        clipId?.let { attachmentFile(this, it).delete() }
+        clipId?.let {
+            attachmentFile(this, it).delete()
+            ClipStore.recordedAtFile(this, it).delete()
+        }
         Log.i("MuseVoice", "recordingDiscarded: clip file deleted, upload not enqueued")
     }
 

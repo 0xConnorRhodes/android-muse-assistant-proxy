@@ -1,6 +1,7 @@
 package com.connor.musevoice
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -40,6 +41,32 @@ class UploadWorkerBodyTest {
         assertTrue("filename=\"clip-1.ogg\"" in body)
         assertTrue("Content-Type: audio/ogg" in body)
         assertTrue(body.trimEnd().endsWith("--musevoice-boundary--"))
+        audio.delete()
+    }
+
+    @Test
+    fun recordedAtStampRidesTheBodyVerbatim() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val stamp = 1_764_000_000_123L
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-9", audio, null, stamp),
+            Charsets.UTF_8,
+        )
+        assertEquals(listOf(stamp.toString()), partValues(body, "recorded_at_ms"))
+        audio.delete()
+    }
+
+    @Test
+    fun noStampOmitsTheField() {
+        // Pre-stamp clips (and any caller without a stamp) must produce
+        // exactly the old wire format: the server treats a missing
+        // recorded_at_ms as arrival order.
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-10", audio, null),
+            Charsets.UTF_8,
+        )
+        assertFalse("recorded_at_ms" in body)
         audio.delete()
     }
 
