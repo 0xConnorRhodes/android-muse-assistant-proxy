@@ -3,6 +3,7 @@ package com.connor.musevoice
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,6 +36,26 @@ class ClipStoreTest {
         val ids = ClipStore.pendingClipIds(context)
         assertTrue("aaa.ogg" in ids.map { ClipStore.fileFor(context, it).name })
         assertEquals(setOf("aaa", "bbb"), ids.toSet())
+    }
+
+    @Test
+    fun recordedAtStampRoundTripsVerbatim() {
+        val clipId = ClipStore.newClipId()
+        val stamp = 1_764_000_000_123L
+        ClipStore.stampRecordedAt(context, clipId, stamp)
+        // Read back repeatedly, as the first upload attempt and every
+        // retry do: the value must be the record-time stamp, unchanged.
+        assertEquals(stamp, ClipStore.recordedAtMs(context, clipId))
+        assertEquals(stamp, ClipStore.recordedAtMs(context, clipId))
+        assertEquals("pending", ClipStore.recordedAtFile(context, clipId).parentFile?.name)
+    }
+
+    @Test
+    fun recordedAtMissingStampReadsNull() {
+        // Clips recorded before stamps existed have no sidecar file;
+        // their uploads omit recorded_at_ms and the server falls back
+        // to arrival order.
+        assertNull(ClipStore.recordedAtMs(context, ClipStore.newClipId()))
     }
 
     @Test

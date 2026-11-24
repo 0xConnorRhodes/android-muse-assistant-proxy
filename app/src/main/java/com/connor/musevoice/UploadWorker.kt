@@ -23,6 +23,11 @@ import java.util.concurrent.TimeUnit
  * the clip was still being recorded), the image rides the same
  * multipart upload, so every retry still sends both.
  *
+ * Every attempt also sends the clip's record-time stamp
+ * (ClipStore.recordedAtMs, captured once when recording started) as
+ * the recorded_at_ms form field; the server delivers clips in that
+ * order, so a retry keeps the clip's original place in the sequence.
+ *
  * Result policy: 2xx deletes the clip AND its attachment (done). 4xx
  * is permanent (bad token, oversized upload): fail without retrying.
  * 5xx and network errors retry with backoff, capped at [MAX_ATTEMPTS];
@@ -54,6 +59,7 @@ class UploadWorker(context: Context, params: WorkerParameters) :
                 file.delete()
                 // The attachment lived only until the send succeeded.
                 attachmentFile(applicationContext, clipId).delete()
+                ClipStore.recordedAtFile(applicationContext, clipId).delete()
             }
             Outcome.FAILED -> SendFailureNotifier.notifySendFailed(applicationContext)
             Outcome.RETRY -> Unit
@@ -77,8 +83,11 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
         val image = attachmentFile(context, clipId).takeIf { it.isFile }
+        // Read the stamp fresh on every attempt: it is the value
+        // written once at record time, so a retry sends it verbatim.
+        val recordedAtMs = ClipStore.recordedAtMs(context, clipId)
         conn.outputStream.use { out ->
-            out.write(buildMultipartBody(boundary, clipId, file, image))
+            out.write(buildMultipartBody(boundary, clipId, file, image, recordedAtMs))
         }
         return conn.responseCode
     }
@@ -116,6 +125,7 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             clipId: String,
             audio: File,
             image: File?,
+            recordedAtMs: Long? = null,
         ): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             fun line(s: String) = out.write("$s\r\n".toByteArray(Charsets.UTF_8))
@@ -127,6 +137,12 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             line("Content-Disposition: form-data; name=\"source\"")
             line("")
             line("phone")
+            if (recordedAtMs != null) {
+                line("--$boundary")
+                line("Content-Disposition: form-data; name=\"recorded_at_ms\"")
+                line("")
+                line(recordedAtMs.toString())
+            }
             line("--$boundary")
             line("Content-Disposition: form-data; name=\"file\"; filename=\"$clipId.ogg\"")
             line("Content-Type: audio/ogg")
