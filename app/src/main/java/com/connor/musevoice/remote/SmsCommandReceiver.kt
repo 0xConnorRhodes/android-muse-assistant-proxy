@@ -35,13 +35,13 @@ class SmsCommandReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                SmsCommands.execute(appContext, cmdJson)
-                Log.i(TAG, "remote sms command ok (${summary(cmdJson)})")
+                ProxyCommands.execute(appContext, cmdJson)
+                Log.i(TAG, "remote command ok (${summary(cmdJson)})")
             } catch (e: Exception) {
                 // Anything unexpected surfaces raw; the doc may already
                 // have been written by the failing path itself.
                 val reason = e.message ?: e.javaClass.simpleName
-                Log.w(TAG, "remote sms command crashed: $reason")
+                Log.w(TAG, "remote command crashed: $reason")
                 SmsNotifier.notifyRaw(appContext, reason)
             } finally {
                 result.finish()
@@ -60,7 +60,11 @@ class SmsCommandReceiver : BroadcastReceiver() {
         fun summary(cmdJson: String): String =
             runCatching {
                 val cmd = org.json.JSONObject(cmdJson)
-                "to=${cmd.optString("to")}"
+                when (cmd.optString("action")) {
+                    CalendarCommands.ACTION ->
+                        "action=calendar_add title=${cmd.optString("title")}"
+                    else -> "to=${cmd.optString("to")}"
+                }
             }.getOrDefault("?")
 
         /** The exact intent Muse Launcher's broadcast delivers (also used

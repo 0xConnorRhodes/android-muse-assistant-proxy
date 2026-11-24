@@ -51,10 +51,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * SMS settings — the screen the app never had. Three sections:
+ * SMS settings — the screen the app never had. Four sections:
  *
  *  - SMS permission state with the re-grant flow entry (the missing-
  *    permission notification lands here);
+ *  - calendar permission state with the same re-grant flow (the
+ *    calendar_add remote command needs both calendar permissions);
  *  - the active SMS subscription (which SIM a send uses);
  *  - the no-ask list: individual phone numbers that send immediately
  *    without confirmation. Per NUMBER, never per contact — the search
@@ -99,6 +101,12 @@ internal fun SettingsScreen() {
     var smsGranted by remember { mutableStateOf(granted(Manifest.permission.SEND_SMS)) }
     var contactsGranted by remember { mutableStateOf(granted(Manifest.permission.READ_CONTACTS)) }
     var phoneGranted by remember { mutableStateOf(granted(Manifest.permission.READ_PHONE_STATE)) }
+    var calendarGranted by remember {
+        mutableStateOf(
+            granted(Manifest.permission.READ_CALENDAR) &&
+                granted(Manifest.permission.WRITE_CALENDAR)
+        )
+    }
 
     val smsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         smsGranted = it
@@ -108,6 +116,10 @@ internal fun SettingsScreen() {
     }
     val phoneLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         phoneGranted = it
+    }
+    val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        calendarGranted = (grants[Manifest.permission.READ_CALENDAR] ?: false) &&
+            (grants[Manifest.permission.WRITE_CALENDAR] ?: false)
     }
 
     // The subscription name needs READ_PHONE_STATE; ask once on open.
@@ -164,6 +176,32 @@ internal fun SettingsScreen() {
                 colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
             ) {
                 Text("Grant SMS permission")
+            }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+        // -- calendar permission ---------------------------------------
+        SectionTitle("Calendar permission")
+        Text(
+            if (calendarGranted) "Granted — remote commands can add events."
+            else "Missing — calendar_add commands cannot insert events until it is granted.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (calendarGranted) Color(0xFF81C995) else Color(0xFFF28B82),
+        )
+        if (!calendarGranted) {
+            Button(
+                onClick = {
+                    calendarLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.READ_CALENDAR,
+                            Manifest.permission.WRITE_CALENDAR,
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
+            ) {
+                Text("Grant calendar permissions")
             }
         }
 
