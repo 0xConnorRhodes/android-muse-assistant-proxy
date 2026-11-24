@@ -2,6 +2,18 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* App README with the new-phone setup steps
+<2026-11-23 Mon>
+
+The app now has a README.md with the setup steps for a new phone.
+Step 4 is the one that is easy to miss: the accessibility permission
+must be granted by hand (Settings > Accessibility > Installed apps >
+Muse Assistant Proxy, on) whenever the app is set up on a phone.
+Android never offers it as an install prompt, and it is what lets
+the app capture and attach screenshots; without it the Screenshot
+button reports "Screenshot blocked". Confirmed on the Pixel on
+2026-11-23: granting it made screenshot attach work.
+
 * Screenshot is now ONE tap, no consent dialog ever (v7)
 <2026-11-23 Mon>
 
