@@ -2,6 +2,30 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Calendar permission asks instead of hiding in settings (v10)
+<2026-11-25 Tue>
+
+v9's calendar_add answered a missing calendar permission with a
+permission_missing receipt and nothing else — the first real command
+(2026-11-24, Pixel 9 Pro Fold) died quietly and Connor had to grant
+the permission by hand in Settings. Now the phone asks.
+
+The settings screen asks for both calendar permissions the moment it
+opens, no button tap first (after a "don't ask again" denial, the
+grant button opens the app's page in system settings instead of a
+dialog Android will never show again). And when a calendar_add
+command arrives with the permission missing, the permission_missing
+receipt still goes out exactly as before, but the shade also gains a
+"Calendar permission missing" notification naming the missing
+permission raw; tapping it opens the settings screen, which asks
+immediately — grant and the next command just works. When both
+permissions are already granted nothing changes: no prompt, no
+notification. SMS commands are untouched.
+
+Proven end to end on the emulator: permissions revoked, calendar_add
+-> permission_missing doc + notification in the shade, tapped the
+notification, answered the dialog, second command inserted.
+
 * Winter can put events on the work calendar (v9)
 <2026-11-24 Tue>
 

@@ -2,6 +2,8 @@ package com.connor.musevoice.remote
 
 import android.Manifest
 import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
@@ -10,6 +12,8 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.CalendarContract
 import androidx.test.core.app.ApplicationProvider
+import com.connor.musevoice.R
+import com.connor.musevoice.SettingsActivity
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -38,7 +42,7 @@ import java.time.ZoneId
  * stands in for the calendar provider.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class)
+@Config(application = Application::class)
 class CalendarCommandsTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
@@ -202,6 +206,45 @@ class CalendarCommandsTest {
         val doc = record("c1111111-2222-3333-4444-555555555555")
         assertEquals(CalendarCommands.PERMISSION_MISSING, doc!!.getString("status"))
         assertTrue(doc.getString("reason").contains("WRITE_CALENDAR"))
+    }
+
+    @Test
+    fun missingPermissionAlsoPostsRegrantNotification() {
+        // Same command as above, plus the shade: the prompt names the
+        // missing permission raw and taps into the settings screen,
+        // which asks on open.
+        provider.calendars.add(FakeCalendarProvider.cal(14, "user@example.com"))
+
+        exec(command())
+
+        val title = context.getString(R.string.calendar_notif_regrant_title)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        val notif = shadowOf(nm).allNotifications
+            .firstOrNull { it.extras.getString(Notification.EXTRA_TITLE) == title }
+        assertNotNull("no regrant notification posted", notif)
+        val text = notif!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
+        assertTrue(
+            "notification must name the missing permission raw, got: $text",
+            text.contains("android.permission.WRITE_CALENDAR") && text.contains("not granted"),
+        )
+        val intent = shadowOf(notif.contentIntent).savedIntent
+        assertEquals(SettingsActivity::class.java.name, intent.component!!.className)
+    }
+
+    @Test
+    fun grantedCommandPostsNoRegrantNotification() {
+        grantCalendar()
+        provider.calendars.add(FakeCalendarProvider.cal(14, "user@example.com"))
+
+        exec(command())
+
+        assertEquals(
+            CalendarCommands.INSERTED,
+            record("c1111111-2222-3333-4444-555555555555")!!.getString("status"),
+        )
+        val title = context.getString(R.string.calendar_notif_regrant_title)
+        val nm = context.getSystemService(NotificationManager::class.java)
+        assertTrue(shadowOf(nm).allNotifications.none { it.extras.getString(Notification.EXTRA_TITLE) == title })
     }
 
     @Test

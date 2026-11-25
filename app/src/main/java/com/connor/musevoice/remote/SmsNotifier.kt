@@ -26,6 +26,7 @@ object SmsNotifier {
     private const val TAG = "SmsNotifier"
     private const val CHANNEL_PENDING = "sms_pending"
     private const val CHANNEL_FAILURES = "sms_failures"
+    private const val CHANNEL_CALENDAR = "calendar_failures"
 
     fun notifyPending(context: Context, pending: PendingSend) {
         val nm = manager(context) ?: return
@@ -124,6 +125,32 @@ object SmsNotifier {
         runCatching { nm.notify(("handoff:" + commandId).hashCode(), notification) }
     }
 
+    /** Calendar permission missing on an incoming calendar_add: the
+     *  raw missing-permission text verbatim (the result doc's reason),
+     *  tap opens the settings screen, which asks for the permission
+     *  the moment it opens. One standing id: a second rejected command
+     *  replaces the prompt instead of stacking prompts. */
+    fun notifyCalendarRegrant(context: Context, reason: String) {
+        val nm = manager(context) ?: return
+        ensureChannels(nm, context)
+        if (!canPost(context)) return
+        val openSettings = PendingIntent.getActivity(
+            context,
+            "calregrant".hashCode(),
+            Intent(context, com.connor.musevoice.SettingsActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification: Notification = NotificationCompat.Builder(context, CHANNEL_CALENDAR)
+            .setSmallIcon(R.drawable.ic_stat_mic)
+            .setContentTitle(context.getString(R.string.calendar_notif_regrant_title))
+            .setContentText(reason)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reason))
+            .setContentIntent(openSettings)
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify("calregrant".hashCode(), notification) }
+    }
+
     /** SEND_SMS missing: the notification leads to the settings screen,
      *  which hosts the re-grant flow. */
     fun notifyRegrant(context: Context) {
@@ -188,6 +215,15 @@ object SmsNotifier {
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
                 description = context.getString(R.string.sms_channel_failures_desc)
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_CALENDAR,
+                context.getString(R.string.calendar_channel_name),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = context.getString(R.string.calendar_channel_desc)
             },
         )
     }

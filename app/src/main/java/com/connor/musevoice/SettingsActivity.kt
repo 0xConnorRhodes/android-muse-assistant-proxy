@@ -1,11 +1,15 @@
 package com.connor.musevoice
 
 import android.Manifest
+import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.telephony.SubscriptionManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -55,8 +59,11 @@ import kotlinx.coroutines.withContext
  *
  *  - SMS permission state with the re-grant flow entry (the missing-
  *    permission notification lands here);
- *  - calendar permission state with the same re-grant flow (the
- *    calendar_add remote command needs both calendar permissions);
+ *  - calendar permission state, asked for the moment the screen opens
+ *    (the calendar_add remote command needs both calendar permissions;
+ *    the missing-permission notification from a rejected command lands
+ *    here, and after a hard denial the grant button opens the app's
+ *    system settings page instead of a dialog Android won't show);
  *  - the active SMS subscription (which SIM a send uses);
  *  - the no-ask list: individual phone numbers that send immediately
  *    without confirmation. Per NUMBER, never per contact — the search
@@ -114,17 +121,50 @@ internal fun SettingsScreen() {
     val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         contactsGranted = it
     }
+    // Calendar: asked the moment the screen opens — calendar_add is
+    // dead until both permissions are granted, and the missing-
+    // permission notification from a rejected command lands here, so
+    // the ask must not wait for a button tap. After a denial Android
+    // offers no rationale for ("don't ask again"), the system dialog
+    // would never show again, so the grant button becomes a shortcut
+    // to the app's system settings page instead.
+    var calendarHardDenied by remember { mutableStateOf(false) }
+    // One dialog at a time: the SIM-name ask waits for the calendar
+    // ask to settle — Android drops a permission request that arrives
+    // while another dialog is still up. Already true when nothing is
+    // missing, so the phone ask is not delayed.
+    var calendarAskDone by remember { mutableStateOf(calendarGranted) }
+
     val phoneLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         phoneGranted = it
     }
     val calendarLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
         calendarGranted = (grants[Manifest.permission.READ_CALENDAR] ?: false) &&
             (grants[Manifest.permission.WRITE_CALENDAR] ?: false)
+        calendarHardDenied = if (calendarGranted) false else {
+            val activity = context as? Activity
+            activity != null && (
+                !activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_CALENDAR) ||
+                    !activity.shouldShowRequestPermissionRationale(Manifest.permission.WRITE_CALENDAR)
+                )
+        }
+        calendarAskDone = true
     }
 
-    // The subscription name needs READ_PHONE_STATE; ask once on open.
     LaunchedEffect(Unit) {
-        if (!phoneGranted) phoneLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+        if (!calendarAskDone) {
+            calendarLauncher.launch(
+                arrayOf(
+                    Manifest.permission.READ_CALENDAR,
+                    Manifest.permission.WRITE_CALENDAR,
+                )
+            )
+        }
+    }
+    // The subscription name needs READ_PHONE_STATE; ask once, after
+    // the calendar ask has settled.
+    LaunchedEffect(calendarAskDone) {
+        if (calendarAskDone && !phoneGranted) phoneLauncher.launch(Manifest.permission.READ_PHONE_STATE)
     }
     var subLabel by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(phoneGranted) {
@@ -192,16 +232,28 @@ internal fun SettingsScreen() {
         if (!calendarGranted) {
             Button(
                 onClick = {
-                    calendarLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.READ_CALENDAR,
-                            Manifest.permission.WRITE_CALENDAR,
+                    if (calendarHardDenied) {
+                        // The system dialog will not show again; the
+                        // app's page in system settings is the only
+                        // place the toggle still exists.
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            ),
                         )
-                    )
+                    } else {
+                        calendarLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_CALENDAR,
+                                Manifest.permission.WRITE_CALENDAR,
+                            )
+                        )
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
             ) {
-                Text("Grant calendar permissions")
+                Text(if (calendarHardDenied) "Open app settings" else "Grant calendar permissions")
             }
         }
 

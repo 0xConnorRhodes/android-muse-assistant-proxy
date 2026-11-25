@@ -14,7 +14,9 @@
 #   B  dedupe: a redelivered command_id never inserts a second event
 #   C  calendar_not_found: an unknown account inserts nothing
 #   D  permission_missing: calendar permissions revoked -> doc says so,
-#      nothing inserted; re-grant afterwards
+#      regrant notification in the shade; tapping it opens the settings
+#      screen, which asks on open; grant through the dialog, then a
+#      second command inserts
 #   E  settings screen shows the Calendar permission section (screenshot
 #      for the layout pass)
 #
@@ -134,6 +136,10 @@ ID_A="cal-e2e-a-$(date +%s)"
 CMD_A="{\"command_id\":\"$ID_A\",\"action\":\"calendar_add\",\"account\":\"$WORK_ACCOUNT\",\"title\":\"E2E proxy insert A\",\"start\":\"2027-01-15T09:30:00\",\"end\":\"2027-01-15T10:00:00\",\"timezone\":\"America/Chicago\",\"location\":\"D11\",\"description\":\"e2e leg A\",\"attendees\":[{\"name\":\"Connor Rhodes\",\"email\":\"$WORK_ACCOUNT\"}]}"
 fire "$CMD_A"
 assert_doc "$ID_A" inserted 'assert d.get("account")=="'"$WORK_ACCOUNT"'", d; assert d.get("attendeeCount")==1, d; assert d.get("eventId") is not None, d; assert d.get("timezone")=="America/Chicago", d'
+# Granted command: no re-grant prompt may exist in the shade.
+adb_e shell dumpsys notification --noredact | grep -q "Calendar permission missing" && {
+    echo "scenario: granted command posted a regrant notification" >&2; exit 1
+}
 [ "$(events_with_title "E2E proxy insert A")" -ge 1 ] \
     || { echo "scenario: event row not in provider" >&2; exit 1; }
 # The attendee row: Connor only.
@@ -167,7 +173,7 @@ assert_doc "$ID_C" calendar_not_found 'assert "nobody@example.com" in d.get("rea
 note "C: unknown account -> calendar_not_found, no insert"
 delete_doc "$ID_C"
 
-# ---------------------------------------------------------------- D: permission_missing
+# ---------------------------------------------------------------- D: permission_missing + regrant prompt
 adb_e shell pm revoke "$PKG" android.permission.READ_CALENDAR >/dev/null
 adb_e shell pm revoke "$PKG" android.permission.WRITE_CALENDAR >/dev/null
 ID_D="cal-e2e-d-$(date +%s)"
@@ -176,20 +182,74 @@ fire "$CMD_D"
 assert_doc "$ID_D" permission_missing 'assert "WRITE_CALENDAR" in d.get("reason",""), d'
 [ "$(events_with_title "E2E no permission D")" = "0" ] \
     || { echo "scenario: insert happened without permission" >&2; exit 1; }
-adb_e shell pm grant "$PKG" android.permission.READ_CALENDAR >/dev/null
-adb_e shell pm grant "$PKG" android.permission.WRITE_CALENDAR >/dev/null
-note "D: revoked permissions -> permission_missing, nothing inserted, re-granted"
+
+# The command must not die silently: the regrant notification is in
+# the shade and names the missing permission raw.
+i=0; until adb_e shell dumpsys notification --noredact | grep -q "Calendar permission missing"; do
+    [ "$i" -lt 20 ] || { echo "scenario: calendar regrant notification never posted" >&2; exit 1; }
+    sleep 1; i=$((i + 1))
+done
+adb_e shell dumpsys notification --noredact | grep -q "android.permission.WRITE_CALENDAR not granted" || {
+    echo "scenario: regrant notification does not name the missing permission" >&2; exit 1
+}
+note "D: permission_missing doc + regrant notification in the shade"
+
+# Tap it: shade -> notification -> settings screen, which asks on
+# open. Answering the dialog must be the ONLY step after the tap.
+adb_e shell cmd statusbar expand-notifications >/dev/null; sleep 2
+e2e_tap_text "Calendar permission missing" \
+    || { echo "scenario: could not tap the regrant notification" >&2; exit 1; }
+e2e_wait_text "Allow" 20 || { echo "scenario: settings screen did not ask on open" >&2; exit 1; }
+e2e_tap_text "Allow" || { echo "scenario: could not tap Allow on the calendar dialog" >&2; exit 1; }
+sleep 2
+adb_e shell dumpsys package "$PKG" | grep -q "READ_CALENDAR.*granted=true" || {
+    echo "scenario: READ_CALENDAR not granted after the prompt" >&2; exit 1
+}
+adb_e shell dumpsys package "$PKG" | grep -q "WRITE_CALENDAR.*granted=true" || {
+    echo "scenario: WRITE_CALENDAR not granted after the prompt" >&2; exit 1
+}
+e2e_wait_text "Granted — remote commands can add events." 20
+e2e_screenshot 00-settings-after-regrant
+note "D: notification tap -> settings asked on open -> granted"
+
+# A second command now inserts: the grant through the prompt is the
+# only step Connor needed.
+ID_D2="cal-e2e-d2-$(date +%s)"
+CMD_D2="{\"command_id\":\"$ID_D2\",\"action\":\"calendar_add\",\"account\":\"$WORK_ACCOUNT\",\"title\":\"E2E insert after grant D2\",\"start\":\"2027-01-15T11:00:00\",\"end\":\"2027-01-15T11:30:00\",\"timezone\":\"America/Chicago\"}"
+fire "$CMD_D2"
+assert_doc "$ID_D2" inserted 'assert d.get("eventId") is not None, d'
+[ "$(events_with_title "E2E insert after grant D2")" -ge 1 ] \
+    || { echo "scenario: post-grant command did not insert" >&2; exit 1; }
+note "D: post-grant command inserted"
+delete_doc "$ID_D2"
 delete_doc "$ID_D"
 
-# ---------------------------------------------------------------- E: settings screen
+# ---------------------------------------------------------------- E: settings screen (folded + unfolded)
 adb_e shell am force-stop "$PKG" >/dev/null; sleep 1
 adb_e shell am start -n "$PKG/.SettingsActivity" >/dev/null
 e2e_wait_text "Calendar permission" 20
 e2e_assert_text "Granted — remote commands can add events."
-e2e_screenshot 01-settings-calendar
+e2e_screenshot 01-settings-calendar-folded
 e2e_assert_below_status_bar "Calendar permission"
-e2e_assert_status_bar_legible "$E2E_OUT/01-settings-calendar.png" settings-calendar
-note "E: settings shows the Calendar permission section"
+e2e_assert_status_bar_legible "$E2E_OUT/01-settings-calendar-folded.png" settings-calendar-folded
+adb_e shell wm size 2076x2152 >/dev/null; adb_e shell wm density 480 >/dev/null; sleep 3
+e2e_assert_text "Granted — remote commands can add events."
+e2e_screenshot 01-settings-calendar-unfolded
+e2e_assert_below_status_bar "Calendar permission"
+e2e_assert_status_bar_legible "$E2E_OUT/01-settings-calendar-unfolded.png" settings-calendar-unfolded
+adb_e shell wm size reset >/dev/null; adb_e shell wm density reset >/dev/null; sleep 2
+note "E: settings shows the Calendar permission section, both postures"
+
+# Granted state: reopening the screen must NOT put up any dialog
+# (there is no prompt when nothing is missing).
+adb_e shell am force-stop "$PKG" >/dev/null; sleep 1
+adb_e shell am start -n "$PKG/.SettingsActivity" >/dev/null
+e2e_wait_text "Granted — remote commands can add events." 20
+sleep 2
+e2e_text_on_screen "Allow" && {
+    echo "scenario: granted state still raised a permission dialog" >&2; exit 1
+}
+note "E: no prompt when both permissions are granted"
 
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
-echo "calendar-add OK: insert+attendee, dedupe, calendar_not_found, permission_missing, settings section"
+echo "calendar-add OK: insert+attendee, dedupe, calendar_not_found, permission_missing+regrant prompt, post-grant insert, settings section"

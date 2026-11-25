@@ -37,7 +37,7 @@ import org.robolectric.shadows.ShadowSmsManager
  * CouchApi test pattern).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = Application::class, shadows = [ShadowSmsManagerForTest::class])
+@Config(application = Application::class, shadows = [ShadowSmsManagerForTest::class])
 class SmsProxyTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()

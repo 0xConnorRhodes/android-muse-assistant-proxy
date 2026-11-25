@@ -43,7 +43,11 @@ adb_e shell input keyevent KEYCODE_WAKEUP >/dev/null
 adb_e shell wm dismiss-keyguard >/dev/null
 
 adb_e shell pm clear "$PKG" >/dev/null
-for p in SEND_SMS POST_NOTIFICATIONS READ_CONTACTS READ_PHONE_STATE RECORD_AUDIO CAMERA; do
+# Calendar too: the settings screen asks on open now, and leg F's
+# settings screens must not be hijacked by a calendar dialog this SMS
+# battery never answers.
+for p in SEND_SMS POST_NOTIFICATIONS READ_CONTACTS READ_PHONE_STATE RECORD_AUDIO CAMERA \
+         READ_CALENDAR WRITE_CALENDAR; do
     adb_e shell pm grant "$PKG" "android.permission.$p" >/dev/null 2>&1 || true
 done
 

@@ -22,4 +22,9 @@
     <string name="sms_notif_failed_title">SMS not sent</string>
     <string name="sms_notif_regrant_title">SMS permission missing</string>
     <string name="sms_notif_regrant_text">A text message could not be sent because the SMS permission is missing. Tap to grant it.</string>
+
+    <!-- Calendar proxy notifications -->
+    <string name="calendar_channel_name">Calendar command failures</string>
+    <string name="calendar_channel_desc">Tells you when a calendar_add command could not run, with the raw reason</string>
+    <string name="calendar_notif_regrant_title">Calendar permission missing</string>
 </resources>

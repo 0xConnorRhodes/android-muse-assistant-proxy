@@ -200,8 +200,13 @@ object CalendarCommands {
         }
 
         // Missing calendar permissions: do not touch the provider,
-        // report permission_missing (the settings screen holds the
-        // re-grant buttons).
+        // report permission_missing, and put the re-grant prompt in
+        // the shade — the result doc alone reached no one, and the
+        // command died silently until Connor found the toggle by hand.
+        // The notification names the missing permissions raw and opens
+        // the settings screen, which asks on open. Background-start
+        // limits rule out a dialog from here; the notification IS the
+        // surface.
         val missing = listOf(
             Manifest.permission.READ_CALENDAR,
             Manifest.permission.WRITE_CALENDAR,
@@ -209,9 +214,11 @@ object CalendarCommands {
             ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isNotEmpty()) {
+            val reason = missing.joinToString(", ") { "$it not granted" }
+            SmsNotifier.notifyCalendarRegrant(ctx, reason)
             finalize(
                 ctx, commandId, PERMISSION_MISSING,
-                reason = missing.joinToString(", ") { "$it not granted" },
+                reason = reason,
                 command = command,
             )
             return@withContext
