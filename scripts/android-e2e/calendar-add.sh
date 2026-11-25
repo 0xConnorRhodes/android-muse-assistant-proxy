@@ -58,18 +58,19 @@ adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp
 
 # Seed the work-shaped calendar directly into the provider (root). The
 # pooled AVD has no signed-in accounts, so the sync adapter that would
-# normally create it is simulated by this row.
-adb_e shell content insert --uri content://com.android.calendar/calendars \
-    --bind account_name:s:"$WORK_ACCOUNT" \
+# normally create it is simulated by this row — inserting as a sync
+# adapter is the only way account_name is writable.
+adb_e shell "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=$WORK_ACCOUNT&account_type=com.google' \
+    --bind account_name:s:$WORK_ACCOUNT \
     --bind account_type:s:com.google \
-    --bind name:s:"$WORK_ACCOUNT" \
-    --bind calendar_displayName:s:"$WORK_ACCOUNT" \
-    --bind ownerAccount:s:"$WORK_ACCOUNT" \
+    --bind name:s:$WORK_ACCOUNT \
+    --bind calendar_displayName:s:$WORK_ACCOUNT \
+    --bind ownerAccount:s:$WORK_ACCOUNT \
     --bind calendar_access_level:i:700 \
     --bind sync_events:i:1 \
     --bind visible:i:1 \
     --bind isPrimary:i:1 \
-    --bind calendar_timezone:s:America/Chicago >/dev/null
+    --bind calendar_timezone:s:America/Chicago" >/dev/null
 CAL_ROW=$(adb_e shell content query --uri content://com.android.calendar/calendars \
     | grep -c "$WORK_ACCOUNT" || true)
 [ "$CAL_ROW" -ge 1 ] || { echo "scenario: seeded calendar row missing" >&2; exit 1; }
