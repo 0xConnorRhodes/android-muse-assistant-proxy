@@ -2,6 +2,33 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Winter can put events on the work calendar (v9)
+<2026-11-24 Tue>
+
+New remote command `calendar_add`: Muse sends the same kind of command
+JSON it already sends for texts, and the phone inserts the event into
+Android's calendar provider, which syncs it up to the real calendar —
+including guest invitations, sent by Google like any other phone-made
+event. This is the on-device route to Connor's WORK calendar
+(user@example.com); the work account is never connected to
+Winter through Google directly.
+
+The command carries title, start and end (local time + timezone, or
+epoch ms), optional location, description, and attendees, and the
+calendar account (defaulting to the work account). Results land in the
+same CouchDB store the SMS receipts use, as `cal:<command_id>` docs:
+`inserted` with the provider event id, or the raw failure — an account
+with no calendars reports `calendar_not_found` rather than guessing
+another calendar, and missing permissions report `permission_missing`.
+A repeated command_id never inserts a second event.
+
+The settings screen gained a Calendar permission section with a grant
+button (both calendar permissions are requested there, once).
+
+Proven end to end on the Pixel 8a against the real work calendar:
+event "TEST: proxy calendar insert", Sat 2026-11-28 07:30–07:45
+America/Chicago, provider event id 14720, no attendees.
+
 * Voice notes now arrive in the order you recorded them (v8)
 <2026-11-23 Mon>
 
