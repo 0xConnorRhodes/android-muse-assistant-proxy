@@ -42,8 +42,18 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 
+        <!-- configChanges (the house list): recording state lives in
+             this activity — the MediaRecorder, its clip file, and the
+             elapsed clock in the Compose state. Without this, a
+             rotation or fold/unfold destroys and recreates the
+             activity, onDestroy stops the recorder mid-clip, and the
+             recreated activity starts a new recorder on a new file
+             with the clock back at 0 (2026-11-28 bug). Handling the
+             changes here keeps the one recorder and its clip intact
+             across postures; Compose relayouts for the new size. -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
             android:taskAffinity=""

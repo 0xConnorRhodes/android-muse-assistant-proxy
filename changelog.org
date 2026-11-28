@@ -2,6 +2,26 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Recording survives rotation and fold/unfold (v11)
+<2026-11-28 Sat>
+
+Rotating the phone, or folding/unfolding it, mid-recording used to
+reset the recording to zero: the elapsed clock went back to 0:00 and
+the audio captured so far was lost. The recording screen now handles
+those configuration changes itself (the same android:configChanges
+list the other Forge apps use) instead of being destroyed and
+recreated by them, so the one recorder, its clip file, and the clock
+all carry straight through a posture change. Nothing else changes:
+tap still stops and sends, back still discards, including after one
+or more rotations mid-recording.
+
+Proven on the fold AVD by the new rotation-recording e2e: record,
+rotate to landscape, fold, unfold, rotate back, and the clock keeps
+climbing past every change (never back to zero), then tap to send
+produces exactly one clip whose duration covers the audio from
+before and after the changes. Back pressed after a rotation still
+discards with nothing left behind.
+
 * Calendar permission asks instead of hiding in settings (v10)
 <2026-11-25 Tue>
 

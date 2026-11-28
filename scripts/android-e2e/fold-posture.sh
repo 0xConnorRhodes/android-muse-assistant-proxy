@@ -3,8 +3,9 @@
 # must be laid out correctly — content below the status bar, no clipped
 # or overlapping elements, legible status-bar icons (white icons over
 # the recording red) — in BOTH postures, and stable across repeated
-# fold/unfold cycles (each cycle recreates the activity and restarts
-# recording, which is also the behavior worth seeing).
+# fold/unfold cycles. Launches here are force-stopped between passes;
+# a recording surviving a fold mid-recording is rotation-recording's
+# job, not this scenario's.
 #
 # MUST run on a fold AVD (a plain AVD has no posture sensor):
 #   scripts/bin/android-e2e muse_voice fold-posture --device-class fold
