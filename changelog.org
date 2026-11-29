@@ -2,6 +2,33 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Draw on an attached photo or screenshot (v12)
+<2026-11-29 Sun>
+
+Long-pressing the attached photo or screenshot thumbnail in the
+bottom bar opens it full screen in an annotation editor. Drawing is
+freehand with a finger, in strong red, so circles, arrows and
+underlines are all just strokes. The editor has only Undo (last
+stroke), Clear (all strokes) and Done in the top right. Done, or the
+system back gesture, flattens the strokes onto the image and saves
+it over the same attachment file, so the thumbnail then shows the
+annotated version and the existing send path uploads the annotated
+image with no server change. Long-pressing again reopens the editor
+on the annotated image to add more marks. The recording keeps
+running untouched while the editor is open. Stroke coordinates are
+mapped through the fit rect the image is displayed in, so a circle
+drawn around an object stays around it in the saved image in both
+folded and unfolded postures.
+
+Proven by the new annotate-attach e2e in both postures: attach a
+photo, long-press the thumbnail, editor opens, draw, Undo, draw
+again, Done returns to the recording screen with the clock still
+climbing, and the pending attachment JPEG (the file the send path
+uploads) contains the pen red (red fraction 0.0128 folded, 0.0172
+unfolded). Existing photo-attach and screenshot-attach scenarios
+still pass, as do the unit tests including the new fit/mapping
+tests for AnnotationMath.
+
 * Recording survives rotation and fold/unfold (v11)
 <2026-11-28 Sat>
 
