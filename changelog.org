@@ -2,6 +2,32 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Camera photos saved with orientation baked in (v14)
+<2026-11-29 Sun>
+
+A photo taken in portrait used to arrive sideways everywhere the
+raw file was used: the annotation editor, the thumbnail, and the
+delivered attachment. The camera saved the sensor's landscape frame
+(4000x3000 in Connor's example) with the rotation recorded only in
+the EXIF orientation tag (6), and consumers that decode the pixels
+without applying EXIF showed it rotated 90 degrees to the left.
+
+Capture now bakes the orientation into the pixels at save time: the
+frame is rotated to the orientation seen when shooting and saved
+with no EXIF orientation tag, so portrait stays portrait and
+landscape stays landscape in every consumer, with no per-consumer
+rotation logic. Screenshots are captured from the display, already
+in display orientation, and are unchanged. Nothing else changes:
+one attachment, tap anywhere to capture, the annotation flow, and
+send/upload behavior are as before.
+
+Proven by the new PhotoOrientation unit tests (real JPEG fixtures
+with EXIF orientations 1, 3, 6 and 8 each save with the correct
+pixel dimensions and a normal or absent orientation tag) and by the
+extended photo-attach e2e, which now pulls the saved attachment and
+asserts its pixel dimensions match the capture orientation and its
+EXIF orientation is 1 or absent.
+
 * Tap the thumbnail to annotate (v13)
 <2026-11-29 Sun>
 

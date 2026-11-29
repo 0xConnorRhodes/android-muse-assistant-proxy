@@ -91,6 +91,64 @@ adb_e shell run-as "$PKG" ls files/pending | grep -q "\.jpg" || {
     exit 1
 }
 
+# --- saved pixels are in capture orientation, EXIF baked in --------------
+# Regression check for the sideways-photo bug: the raw sensor frame is
+# landscape with the rotation only in EXIF (tag 6 for a portrait shot),
+# and consumers that ignore EXIF showed it sideways. The saved file
+# must now carry the rotation in its pixels: its dimensions match the
+# orientation the display was in when the shot was taken, and its EXIF
+# orientation is 1 or absent. Note: the emulator's virtual camera may
+# not stamp a rotated EXIF frame in the first place (it can deliver an
+# already-portrait frame); this asserts the saved outcome either way,
+# and the unit tests cover the forced EXIF 1/3/6/8 cases.
+att_name="$(adb_e shell run-as "$PKG" ls files/pending 2>/dev/null | grep '\.jpg$' | head -1 | tr -d '\r')"
+[ -n "$att_name" ] || { echo "e2e: FAIL — no attachment name" >&2; exit 1; }
+adb_e shell "run-as $PKG cat files/pending/$att_name" > "$E2E_OUT/captured.jpg"
+[ -s "$E2E_OUT/captured.jpg" ] || { echo "e2e: FAIL — pulled attachment empty" >&2; exit 1; }
+read DW DH <<<"$(e2e_disp_size)"
+read IW IH <<<"$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$E2E_OUT/captured.jpg" | tr ',' ' ')"
+[ -n "$IW" ] && [ -n "$IH" ] || { echo "e2e: FAIL — ffprobe gave no dimensions for saved attachment" >&2; exit 1; }
+echo "e2e: saved attachment ${IW}x${IH}, display ${DW}x${DH}"
+if [ "$DH" -gt "$DW" ] && [ "$IH" -le "$IW" ]; then
+    echo "e2e: FAIL — portrait capture saved as landscape pixels (${IW}x${IH}); orientation not baked in" >&2; exit 1
+fi
+if [ "$DW" -gt "$DH" ] && [ "$IW" -le "$IH" ]; then
+    echo "e2e: FAIL — landscape capture saved as portrait pixels (${IW}x${IH})" >&2; exit 1
+fi
+ori="$(python3 - "$E2E_OUT/captured.jpg" <<'PY'
+import struct, sys
+data = open(sys.argv[1], 'rb').read()
+ori = None
+i = 2
+while i + 4 <= len(data) and data[i] == 0xFF:
+    marker = data[i + 1]
+    if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD9:
+        i += 2; continue
+    size = struct.unpack('>H', data[i + 2:i + 4])[0]
+    seg = data[i + 4:i + 2 + size]
+    if marker == 0xE1 and seg[:6] == b'Exif\x00\x00':
+        tiff = seg[6:]
+        endian = '<' if tiff[:2] == b'II' else '>'
+        ifd = struct.unpack(endian + 'I', tiff[4:8])[0]
+        count = struct.unpack(endian + 'H', tiff[ifd:ifd + 2])[0]
+        for n in range(count):
+            off = ifd + 2 + n * 12
+            tag, typ = struct.unpack(endian + 'HH', tiff[off:off + 4])
+            if tag == 0x0112 and typ == 3:
+                ori = struct.unpack(endian + 'H', tiff[off + 8:off + 10])[0]
+        break
+    if marker == 0xDA:
+        break
+    i += 2 + size
+print('absent' if ori is None else ori)
+PY
+)"
+echo "e2e: saved attachment EXIF orientation: $ori"
+case "$ori" in
+    absent|1|0) ;;
+    *) echo "e2e: FAIL — saved attachment still carries EXIF orientation $ori" >&2; exit 1 ;;
+esac
+
 # --- thumbnail tap opens the annotation editor, X deletes -----------------
 bar_center="$(e2e_node_center "Attached photo")" || {
     echo "e2e: FAIL — attachment bar node not found" >&2

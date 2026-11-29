@@ -89,9 +89,12 @@ internal fun CameraCaptureScreen(
                         val buf = image.planes[0].buffer
                         val bytes = ByteArray(buf.remaining())
                         buf.get(bytes)
-                        outputFile.parentFile?.mkdirs()
-                        outputFile.writeBytes(bytes)
-                        true
+                        // Bake the EXIF orientation into the pixels:
+                        // the raw frame is the sensor's landscape image
+                        // with the rotation only in EXIF, which the
+                        // annotation editor, thumbnail and most other
+                        // consumers ignore, showing the photo sideways.
+                        bakeCapturedPhoto(bytes, outputFile)
                     } catch (_: Exception) {
                         false
                     } finally {

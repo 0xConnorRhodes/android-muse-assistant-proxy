@@ -115,6 +115,11 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
 
+    // EXIF parsing for baking camera orientation into captured pixels
+    // (PhotoOrientation.kt); the androidx library, not the framework
+    // class, so unit tests exercise the real parser.
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+
     // Offline upload queue: clips are sent by WorkManager once a network
     // path exists, with retry/backoff.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
