@@ -875,7 +875,8 @@ private fun AttachButton(painter: Painter, description: String, onClick: () -> U
 /**
  * The attachment bar along the bottom: thumbnail left, big X right.
  * Tapping the X deletes immediately (buttons come back); tapping the
- * thumbnail or the bar does nothing — not delete, not send.
+ * thumbnail opens the annotation editor; tapping the bar itself does
+ * nothing, not delete, not send.
  */
 @Composable
 private fun AttachmentBar(
@@ -905,7 +906,7 @@ private fun AttachmentBar(
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { onAnnotate() })
+                        detectTapGestures(onTap = { onAnnotate() })
                     },
                 contentScale = ContentScale.Crop,
             )

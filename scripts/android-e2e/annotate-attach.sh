@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# muse_voice annotation: long-press attached photo thumbnail opens the
+# muse_voice annotation: tapping the attached photo thumbnail opens the
 # full-screen editor, finger draws a red stroke, Done (top-right) saves
 # the flattened image over the same attachment file, recording stays
-# alive, thumbnail shows annotated version, long-press again reopens on
+# alive, thumbnail shows annotated version, tapping again reopens on
 # the annotated image, and the file the send path uploads contains the
 # pen color. Run in folded posture, then unfolded via wm override.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -45,7 +45,7 @@ annotate_once() { # LABEL
   local label="$1" center x y w h
   center="$(e2e_node_center "Attached photo")" || { echo "e2e: FAIL - thumbnail node not found ($label)" >&2; exit 1; }
   read x y <<<"$center"
-  adb_e shell input swipe "$x" "$y" "$x" "$y" 900
+  adb_e shell input tap "$x" "$y"
   e2e_wait_text "Done" 10; e2e_assert_text "Annotate attachment"; e2e_assert_text "Undo"; e2e_assert_text "Clear"
   e2e_screenshot "annotate-editor-$label"
   e2e_assert_status_bar_legible "$E2E_OUT/annotate-editor-$label.png" "editor-$label"

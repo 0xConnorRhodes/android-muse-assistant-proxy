@@ -91,15 +91,17 @@ adb_e shell run-as "$PKG" ls files/pending | grep -q "\.jpg" || {
     exit 1
 }
 
-# --- thumbnail tap does nothing, X deletes --------------------------------
+# --- thumbnail tap opens the annotation editor, X deletes -----------------
 bar_center="$(e2e_node_center "Attached photo")" || {
     echo "e2e: FAIL — attachment bar node not found" >&2
     exit 1
 }
 read TX TY <<<"$bar_center"
 adb_e shell input tap "$TX" "$TY"
-sleep 1
-e2e_assert_text "Attached photo" # still there: no delete, no send
+e2e_wait_text "Done" 10 # editor opened: no delete, no send
+e2e_tap_text "Done"
+e2e_wait_text "Attached photo" 10
+e2e_assert_text "Attached photo" # still there after Done
 e2e_tap_text "Delete attachment"
 e2e_wait_text "Attach photo" 5
 if e2e_text_on_screen "Attached photo"; then
