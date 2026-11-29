@@ -2,6 +2,26 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Tap the thumbnail to annotate (v13)
+<2026-11-29 Sun>
+
+The annotation editor from v12 no longer needs a long-press. A
+plain tap on the attached photo or screenshot thumbnail in the
+bottom bar opens the editor directly. The X on the bar still
+removes the attachment, and everything else is unchanged: freehand
+red drawing, Undo, Clear, Done in the top right, Done and back
+flatten and save over the same attachment file, the recording runs
+untouched, and tapping the thumbnail again reopens the editor on
+the annotated image to add more marks.
+
+Proven by the updated annotate-attach e2e, which now opens the
+editor with a tap, in both postures: draw, Done, recording still
+climbing, and the saved attachment contains the pen red (red
+fraction 0.0122 folded, 0.0144 unfolded). The photo-attach
+scenario was updated for the new tap behavior (thumbnail tap opens
+the editor, Done returns with the attachment still there, X then
+deletes) and passes.
+
 * Draw on an attached photo or screenshot (v12)
 <2026-11-29 Sun>
 
