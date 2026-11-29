@@ -66,7 +66,13 @@ e2e_launch "$PKG/.MainActivity"
 for i in $(seq 1 20); do if e2e_text_on_screen "Recording" && e2e_text_on_screen "Attach photo"; then break; fi; sleep 1; done
 e2e_assert_text "Recording"
 e2e_tap_text "Attach photo"; sleep 3
-read W H <<<"$(e2e_disp_size)"; adb_e shell input tap $((W/2)) $((H/2))
+# Tap anywhere takes the picture; a tap while the camera is still
+# warming up fails and stays in the viewfinder, so retry the tap.
+for try in 1 2 3 4 5; do
+  read W H <<<"$(e2e_disp_size)"; adb_e shell input tap $((W/2)) $((H/2))
+  ok=0; for i in $(seq 1 6); do if e2e_text_on_screen "Attached photo"; then ok=1; break; fi; sleep 1; done
+  [ "$ok" = 1 ] && break; sleep 2
+done
 e2e_wait_text "Attached photo" 15
 t1="$(e2e_dump | grep -oE 'text="[0-9]+:[0-9]+"' | head -1)"
 # Folded pass.
