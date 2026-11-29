@@ -26,7 +26,13 @@ with EXIF orientations 1, 3, 6 and 8 each save with the correct
 pixel dimensions and a normal or absent orientation tag) and by the
 extended photo-attach e2e, which now pulls the saved attachment and
 asserts its pixel dimensions match the capture orientation and its
-EXIF orientation is 1 or absent.
+EXIF orientation is 1 or absent (observed on the emulator: saved
+1392x1856 portrait pixels for a portrait shot on a 1080x2340
+display, EXIF orientation absent). The annotate-attach e2e passes
+in both postures on the now-portrait attachment, and
+screenshot-attach still passes. One photo-attach run under heavy
+host load failed its final discard leg on a missing logcat line;
+an immediate rerun passed every leg.
 
 * Tap the thumbnail to annotate (v13)
 <2026-11-29 Sun>
