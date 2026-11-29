@@ -404,6 +404,9 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // One attachment total: a photo OR a screenshot, never both.
     var attachment by remember { mutableStateOf<AttachmentKind?>(null) }
     var cameraActive by remember { mutableStateOf(false) }
+    var annotateActive by remember { mutableStateOf(false) }
+    var thumbVersion by remember { mutableStateOf(0) }
+    var annotateSaveSignal by remember { mutableStateOf(0) }
     // While true the app draws NOTHING: the translucent window lets the
     // accessibility fallback capture the app underneath, not us.
     var captureHiding by remember { mutableStateOf(false) }
@@ -677,6 +680,10 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // on the recording screen it discards the recording AND any
     // attachment and sends nothing.
     BackHandler {
+        if (annotateActive) {
+            annotateSaveSignal++
+            return@BackHandler
+        }
         if (cameraActive) {
             cameraActive = false
             return@BackHandler
@@ -692,6 +699,15 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             // Accessibility screenshot in flight: draw nothing, so the
             // capture sees the app underneath. Recording keeps running.
             captureHiding -> Box(Modifier.fillMaxSize())
+            annotateActive && clipId != null -> AnnotationEditorScreen(
+                file = attachmentFile(appContext, clipId!!),
+                saveSignal = annotateSaveSignal,
+                onDone = {
+                    annotateActive = false
+                    thumbVersion++
+                },
+                onFailed = { showBlocked("Screenshot blocked") },
+            )
             cameraActive && clipId != null -> CameraCaptureScreen(
                 elapsedMs = elapsedMs,
                 outputFile = attachmentFile(appContext, clipId!!),
@@ -721,6 +737,8 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                         clipId?.let { attachmentFile(appContext, it).delete() }
                         attachment = null
                     },
+                    onAnnotate = { annotateActive = true },
+                    thumbVersion = thumbVersion,
                 )
                 UiState.NeedPermission -> MessageScreen(
                     headline = "Mic permission",
@@ -747,6 +765,8 @@ private fun RecordingScreen(
     onPhoto: () -> Unit,
     onScreenshot: () -> Unit,
     onDeleteAttachment: () -> Unit,
+    onAnnotate: () -> Unit = {},
+    thumbVersion: Int = 0,
 ) {
     Box(
         modifier = Modifier
@@ -821,8 +841,9 @@ private fun RecordingScreen(
         } else {
             AttachmentBar(
                 kind = attachment,
-                thumb = rememberAttachmentThumb(thumbFile),
+                thumb = rememberAttachmentThumb(thumbFile, thumbVersion),
                 onDelete = onDeleteAttachment,
+                onAnnotate = onAnnotate,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 18.dp),
@@ -862,6 +883,7 @@ private fun AttachmentBar(
     thumb: ImageBitmap?,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onAnnotate: () -> Unit = {},
 ) {
     Row(
         modifier = modifier
@@ -881,7 +903,10 @@ private fun AttachmentBar(
                 },
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(12.dp)),
+                    .clip(RoundedCornerShape(12.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { onAnnotate() })
+                    },
                 contentScale = ContentScale.Crop,
             )
         } else {
@@ -914,9 +939,9 @@ private fun AttachmentBar(
 
 /** Decodes the attachment file small, off the main thread, once. */
 @Composable
-private fun rememberAttachmentThumb(file: File?): ImageBitmap? {
-    var bitmap by remember(file) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(file) {
+private fun rememberAttachmentThumb(file: File?, version: Int = 0): ImageBitmap? {
+    var bitmap by remember(file, version) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(file, version) {
         if (file == null || !file.isFile) {
             bitmap = null
             return@LaunchedEffect
