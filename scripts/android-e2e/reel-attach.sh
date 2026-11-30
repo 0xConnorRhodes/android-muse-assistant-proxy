@@ -86,6 +86,7 @@ pick_first_n() { # N
         [ "$(printf '%s\n' "$centers" | grep -c '[0-9]')" = "$want" ] && break
         sleep 2
     done
+    echo "e2e: picker centers found: [$centers]"
     [ -n "$centers" ] || { echo "e2e: FAIL - no photo cells found in picker" >&2; e2e_screenshot 99-picker-empty; exit 1; }
     while read -r x y; do
         adb_e shell input tap "$x" "$y"
