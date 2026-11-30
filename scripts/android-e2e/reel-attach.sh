@@ -13,7 +13,7 @@
 PKG="${E2E_PKG:?}"
 IMG_DIR="/tmp/assistant-voice"
 
-for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS READ_MEDIA_IMAGES READ_MEDIA_VISUAL_SELECTED; do
+for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS READ_MEDIA_IMAGES; do
     adb_e shell pm grant "$PKG" "android.permission.$perm" >/dev/null 2>&1 || true
 done
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
@@ -93,11 +93,26 @@ pick_first_n() { # N
         sleep 1
     done <<< "$centers"
     [ "$picked" = "$want" ] || { echo "e2e: FAIL - picked $picked of $want" >&2; exit 1; }
-    e2e_screenshot picker-selected
-    e2e_dump > "$E2E_OUT/picker-selected.xml" || true
-    if e2e_text_on_screen "Add"; then e2e_tap_text "Add";
-    elif e2e_text_on_screen "Done"; then e2e_tap_text "Done";
-    else echo "e2e: FAIL - no Add/Done in picker" >&2; e2e_screenshot 99-picker-noconfirm; exit 1; fi
+    # Confirm button reads "Add (N)" in this picker build.
+    cat > "$E2E_OUT/addtap.py" <<'PY'
+import re, sys
+xml = sys.stdin.read()
+for node in re.finditer(r"<node [^>]*>", xml):
+    tag = node.group(0)
+    tm = re.search(r'text="([^"]*)"', tag)
+    text = tm.group(1) if tm else ""
+    if not (text.startswith("Add") or text == "Done"):
+        continue
+    bm = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
+    if not bm:
+        continue
+    x1, y1, x2, y2 = map(int, bm.groups())
+    print((x1 + x2) // 2, (y1 + y2) // 2)
+    break
+PY
+    c="$(e2e_dump | python3 "$E2E_OUT/addtap.py")"
+    [ -n "$c" ] || { echo "e2e: FAIL - no Add/Done in picker" >&2; e2e_screenshot 99-picker-noconfirm; exit 1; }
+    read -r x y <<< "$c"; adb_e shell input tap "$x" "$y"
 }
 
 pending_jpgs() { adb_e shell run-as "$PKG" ls files/pending 2>/dev/null | grep -c '\.jpg$' || true; }
