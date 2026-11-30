@@ -173,7 +173,9 @@ done
 if [ "$primary" = 1 ]; then
     echo "e2e: AVD delivered the VIS session-start screenshot (attach with a11y off)"
     fail_if_consent "primary attach"
-    if e2e_text_on_screen "Attach photo" || e2e_text_on_screen "Attach screenshot"; then
+    # Exact desc match: the reel button stays visible and its label
+    # ("Attach photos from reel") contains "Attach photo" as a substring.
+    if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
         echo "e2e: FAIL — buttons still visible with an attachment" >&2
         exit 1
     fi
