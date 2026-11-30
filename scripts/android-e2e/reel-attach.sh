@@ -146,6 +146,7 @@ run_leg() { # LEG PICK REMOVE(0/1) EXPECT_ARRIVALS
     for i in $(seq 1 20); do [ "$(pending_jpgs)" = "$pick" ] && break; sleep 1; done
     [ "$(pending_jpgs)" = "$pick" ] || { echo "e2e: FAIL - $pick reel copies not in pending (got $(pending_jpgs))" >&2; exit 1; }
     e2e_screenshot "$leg-03-attached"
+    e2e_dump > "$E2E_OUT/$leg-03-attached.xml" || true
     e2e_assert_status_bar_legible "$E2E_OUT/$leg-03-attached.png" "attached-$leg"
     if [ "$remove" = 1 ]; then
         c="$(e2e_node_center_nth "Delete attachment" 1)" || { echo "e2e: FAIL - no Delete node" >&2; exit 1; }
