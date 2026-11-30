@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reel button glyph: image/mountain picture outline. Stroke style, tinted white at the call site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M4,5.2 h16 a1.8,1.8 0 0 1 1.8,1.8 v10 a1.8,1.8 0 0 1 -1.8,1.8 h-16 a1.8,1.8 0 0 1 -1.8,-1.8 v-10 a1.8,1.8 0 0 1 1.8,-1.8 z" android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:strokeLineJoin="round" android:fillColor="#00000000" />
+    <path android:pathData="M8.6,10.2 a1.7,1.7 0 1 0 0,-3.4 a1.7,1.7 0 0 0 0,3.4 z" android:strokeColor="#FFFFFF" android:strokeWidth="1.5" android:fillColor="#00000000" />
+    <path android:pathData="M3.4,17.2 l5,-5 3.4,3.4 3,-3 5.8,5.8" android:strokeColor="#FFFFFF" android:strokeWidth="1.7" android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000" />
+</vector>

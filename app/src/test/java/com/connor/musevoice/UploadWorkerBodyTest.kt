@@ -87,6 +87,23 @@ class UploadWorkerBodyTest {
         image.delete()
     }
 
+
+    @Test
+    fun multipleImagesRideInOrderFirstOnLegacyPart() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val one = File.createTempFile("oneA", ".jpg").apply { writeBytes("ONE".toByteArray()) }
+        val two = File.createTempFile("twoB", ".jpg").apply { writeBytes("TWO".toByteArray()) }
+        val three = File.createTempFile("threeC", ".jpg").apply { writeBytes("THREE".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-4", audio, listOf(one, two, three)),
+            Charsets.UTF_8,
+        )
+        assertEquals(listOf("ONE"), partValues(body, "image"))
+        assertEquals(listOf("TWO", "THREE"), partValues(body, "images"))
+        assertEquals(listOf("AUDIO"), partValues(body, "file"))
+        audio.delete(); one.delete(); two.delete(); three.delete()
+    }
+
     @Test
     fun binaryAudioBytesSurviveVerbatim() {
         val raw = ByteArray(256) { (it % 251 + 1).toByte() } // no CRLF bytes

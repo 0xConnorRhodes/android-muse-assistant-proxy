@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -20,6 +21,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,8 +29,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -122,6 +127,10 @@ internal sealed interface UiState {
  */
 internal fun initialUiState(permissionGranted: Boolean): UiState =
     if (permissionGranted) UiState.Recording else UiState.NeedPermission
+
+/** Runtime permission that covers the whole photo reel on this SDK. */
+internal fun mediaImagesPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
 /** Elapsed time as m:ss (e.g. "0:42"). */
 internal fun formatElapsed(ms: Long): String {
@@ -316,7 +325,7 @@ class MainActivity : ComponentActivity() {
             // Too short to be a valid clip; drop it.
             file?.delete()
             clipId?.let {
-                attachmentFile(this, it).delete()
+                deleteAllAttachments(this, it)
                 ClipStore.recordedAtFile(this, it).delete()
             }
             rec.release()
@@ -349,7 +358,7 @@ class MainActivity : ComponentActivity() {
         rec.release()
         file?.delete()
         clipId?.let {
-            attachmentFile(this, it).delete()
+            deleteAllAttachments(this, it)
             ClipStore.recordedAtFile(this, it).delete()
         }
         Log.i("MuseVoice", "recordingDiscarded: clip file deleted, upload not enqueued")
@@ -403,6 +412,10 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     var clipId by remember { mutableStateOf<String?>(null) }
     // One attachment total: a photo OR a screenshot, never both.
     var attachment by remember { mutableStateOf<AttachmentKind?>(null) }
+    // Reel picks, in pick order; extra attachments on top of the primary.
+    var reelFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    // File the annotation editor is open on (primary or one reel pick).
+    var annotateTarget by remember { mutableStateOf<File?>(null) }
     var cameraActive by remember { mutableStateOf(false) }
     var annotateActive by remember { mutableStateOf(false) }
     var thumbVersion by remember { mutableStateOf(0) }
@@ -593,6 +606,46 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         }
     }
 
+    // --- reel picker -------------------------------------------------------
+    val reelPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris: List<Uri> ->
+        val id = clipId
+        if (uris.isEmpty() || id == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val added = withContext(Dispatchers.IO) {
+                uris.count { uri ->
+                    importReelImage(appContext, uri, nextReelAttachmentFile(appContext, id))
+                }
+            }
+            if (added > 0) {
+                reelFiles = reelAttachmentFiles(appContext, id)
+                thumbVersion++
+                Haptics.attachTick(context)
+                Log.i("MuseVoice", "reelAttached: $added photo(s)")
+            }
+        }
+    }
+    val reelPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            reelPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            Log.i("MuseVoice", "reelBlocked: media permission not granted")
+            showBlocked("Photos blocked")
+        }
+    }
+    fun onReelTap() {
+        if (!currentRecorderLive) return
+        val granted = ContextCompat.checkSelfPermission(context, mediaImagesPermission()) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            reelPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } else {
+            reelPermissionLauncher.launch(mediaImagesPermission())
+        }
+    }
+
     fun onPhotoTap() {
         val cameraGranted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.CAMERA
@@ -624,10 +677,14 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             val notificationsGranted = ContextCompat.checkSelfPermission(
                 context, Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
+            val mediaGranted = ContextCompat.checkSelfPermission(
+                context, mediaImagesPermission()
+            ) == PackageManager.PERMISSION_GRANTED
             val toRequest = buildList {
                 if (!permissionGranted) add(Manifest.permission.RECORD_AUDIO)
                 if (!cameraGranted) add(Manifest.permission.CAMERA)
                 if (!notificationsGranted) add(Manifest.permission.POST_NOTIFICATIONS)
+                if (!mediaGranted) add(mediaImagesPermission())
             }.toTypedArray()
             if (toRequest.isEmpty()) {
                 beginRecording()
@@ -700,10 +757,11 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             // capture sees the app underneath. Recording keeps running.
             captureHiding -> Box(Modifier.fillMaxSize())
             annotateActive && clipId != null -> AnnotationEditorScreen(
-                file = attachmentFile(appContext, clipId!!),
+                file = annotateTarget ?: attachmentFile(appContext, clipId!!),
                 saveSignal = annotateSaveSignal,
                 onDone = {
                     annotateActive = false
+                    annotateTarget = null
                     thumbVersion++
                 },
                 onFailed = { showBlocked("Screenshot blocked") },
@@ -737,7 +795,15 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                         clipId?.let { attachmentFile(appContext, it).delete() }
                         attachment = null
                     },
-                    onAnnotate = { annotateActive = true },
+                    reelFiles = reelFiles,
+                    onReel = { onReelTap() },
+                    onDeleteReel = { f ->
+                        f.delete()
+                        clipId?.let { reelFiles = reelAttachmentFiles(appContext, it) }
+                        thumbVersion++
+                    },
+                    onAnnotate = { annotateTarget = thumbFile; annotateActive = true },
+                    onAnnotateFile = { f -> annotateTarget = f; annotateActive = true },
                     thumbVersion = thumbVersion,
                 )
                 UiState.NeedPermission -> MessageScreen(
@@ -766,6 +832,10 @@ private fun RecordingScreen(
     onScreenshot: () -> Unit,
     onDeleteAttachment: () -> Unit,
     onAnnotate: () -> Unit = {},
+    reelFiles: List<File> = emptyList(),
+    onReel: () -> Unit = {},
+    onDeleteReel: (File) -> Unit = {},
+    onAnnotateFile: (File) -> Unit = {},
     thumbVersion: Int = 0,
 ) {
     Box(
@@ -812,20 +882,21 @@ private fun RecordingScreen(
                 textAlign = TextAlign.Center,
                 // Lift the hint above the attachment bar; the bar owns
                 // the bottom edge while an attachment is on the note.
-                modifier = Modifier.padding(bottom = if (attachment == null) 32.dp else 128.dp),
+                modifier = Modifier.padding(bottom = if (attachment == null && reelFiles.isEmpty()) 32.dp else 128.dp),
             )
         }
-        if (attachment == null) {
-            // Two large icon-only buttons in the thumb arc, right side:
-            // Photo upper, Screenshot lower. Same stack in both
-            // postures. While an attachment exists both hide — one
-            // attachment per note, delete first to switch.
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+        // Button stack, right side, thumb arc: Photo upper, Screenshot
+        // below it, Reel below that. Photo and Screenshot hide while a
+        // primary attachment exists (one primary per note, delete first
+        // to switch); the Reel button always stays, because reel picks
+        // are extra attachments on top of the primary.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (attachment == null) {
                 AttachButton(
                     painter = painterResource(R.drawable.ic_btn_camera),
                     description = "Attach photo",
@@ -837,17 +908,41 @@ private fun RecordingScreen(
                     description = "Attach screenshot",
                     onClick = onScreenshot,
                 )
+                Spacer(Modifier.height(14.dp))
             }
-        } else {
-            AttachmentBar(
-                kind = attachment,
-                thumb = rememberAttachmentThumb(thumbFile, thumbVersion),
-                onDelete = onDeleteAttachment,
-                onAnnotate = onAnnotate,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 18.dp),
+            AttachButton(
+                painter = painterResource(R.drawable.ic_btn_reel),
+                description = "Attach photos from reel",
+                onClick = onReel,
             )
+        }
+        if (attachment != null || reelFiles.isNotEmpty()) {
+            // Every attachment as its own thumbnail + large X, in a
+            // horizontally scrollable bar clear of the button stack.
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 18.dp, end = 100.dp, bottom = 18.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (attachment != null) {
+                    AttachmentBar(
+                        kind = attachment,
+                        thumb = rememberAttachmentThumb(thumbFile, thumbVersion),
+                        onDelete = onDeleteAttachment,
+                        onAnnotate = onAnnotate,
+                    )
+                }
+                reelFiles.forEach { f ->
+                    AttachmentBar(
+                        kind = AttachmentKind.PHOTO,
+                        thumb = rememberAttachmentThumb(f, thumbVersion),
+                        onDelete = { onDeleteReel(f) },
+                        onAnnotate = { onAnnotateFile(f) },
+                    )
+                }
+            }
         }
     }
 }

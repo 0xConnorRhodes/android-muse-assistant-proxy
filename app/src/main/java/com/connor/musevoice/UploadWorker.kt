@@ -57,8 +57,8 @@ class UploadWorker(context: Context, params: WorkerParameters) :
         when (decision) {
             Outcome.SUCCESS -> {
                 file.delete()
-                // The attachment lived only until the send succeeded.
-                attachmentFile(applicationContext, clipId).delete()
+                // Every attachment lived only until the send succeeded.
+                deleteAllAttachments(applicationContext, clipId)
                 ClipStore.recordedAtFile(applicationContext, clipId).delete()
             }
             Outcome.FAILED -> SendFailureNotifier.notifySendFailed(applicationContext)
@@ -82,12 +82,12 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             setRequestProperty("x-wear-token", BuildConfig.WEAR_VOICE_TOKEN)
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
-        val image = attachmentFile(context, clipId).takeIf { it.isFile }
+        val images = allAttachmentFiles(context, clipId)
         // Read the stamp fresh on every attempt: it is the value
         // written once at record time, so a retry sends it verbatim.
         val recordedAtMs = ClipStore.recordedAtMs(context, clipId)
         conn.outputStream.use { out ->
-            out.write(buildMultipartBody(boundary, clipId, file, image, recordedAtMs))
+            out.write(buildMultipartBody(boundary, clipId, file, images, recordedAtMs))
         }
         return conn.responseCode
     }
@@ -126,6 +126,22 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             audio: File,
             image: File?,
             recordedAtMs: Long? = null,
+        ): ByteArray = buildMultipartBody(
+            boundary, clipId, audio, listOfNotNull(image), recordedAtMs,
+        )
+
+        /**
+         * Multi-image body: the first image rides the legacy "image"
+         * part (the original server contract), every further image
+         * rides its own "images" part, in list order (primary first,
+         * then reel picks in pick order).
+         */
+        internal fun buildMultipartBody(
+            boundary: String,
+            clipId: String,
+            audio: File,
+            images: List<File>,
+            recordedAtMs: Long? = null,
         ): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             fun line(s: String) = out.write("$s\r\n".toByteArray(Charsets.UTF_8))
@@ -149,9 +165,10 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             line("")
             audio.inputStream().use { it.copyTo(out) }
             out.write("\r\n".toByteArray(Charsets.UTF_8))
-            if (image != null) {
+            images.forEachIndexed { i, image ->
+                val part = if (i == 0) "image" else "images"
                 line("--$boundary")
-                line("Content-Disposition: form-data; name=\"image\"; filename=\"${image.name}\"")
+                line("Content-Disposition: form-data; name=\"" + part + "\"; filename=\"" + image.name + "\"")
                 line("Content-Type: image/jpeg")
                 line("")
                 image.inputStream().use { it.copyTo(out) }

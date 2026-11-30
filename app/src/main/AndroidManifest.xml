@@ -9,6 +9,15 @@
     <!-- Photo attachment: rear camera only, requested once on the first
          launch after the attachment update. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Reel attach: full access to the device photo reel, requested
+         once on first launch alongside camera (and again from the Reel
+         button if not granted). On Android 14+ the system dialog also
+         offers partial access; Connor grants full access. The system
+         photo picker itself needs no permission, this grant is what
+         the task asks the app to hold for the whole reel. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_SELECTED" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Screenshot attachment needs NO permission: the primary source
          is the assistant session's start screenshot, the fallback is
