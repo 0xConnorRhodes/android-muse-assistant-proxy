@@ -3,9 +3,12 @@
 Connor's phone voice assistant app. It is the phone's default digital
 assistant: long-press home opens a full-screen recording, tap stops and
 sends, and the note is uploaded to `/wear/voice` for transcription and
-delivery to Muse. A voice note can carry one attachment, a photo taken
-in the app or a screenshot of the page that was open before the
-assistant was invoked.
+delivery to Muse. A voice note can carry one attachment taken in
+the app (a camera photo or a screenshot of the page that was open
+before the assistant was invoked), plus any number of extra photos
+picked from the device photo reel with the reel button under the
+screenshot button. Every attached photo is delivered with the note,
+each as its own image file.
 
 ## Setup on a new phone
 

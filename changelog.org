@@ -2,6 +2,39 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Attach photos from the photo reel (v15)
+<2026-11-29 Sun>
+
+A new icon-only button sits in the recording screen's right-side
+button stack, directly under the screenshot button. Tapping it opens
+the system photo picker in multi-select: pick one or more photos
+from the device reel in one session. The app now requests full photo
+access (READ_MEDIA_IMAGES) alongside its other first-launch
+permissions. Each picked photo is copied into the pending attachment
+store at pick time (EXIF orientation baked in, saved as JPEG), so a
+queued send cannot break if the reel changes later.
+
+Reel photos are attachments in addition to the existing single
+camera/screenshot attachment, whose one-attachment rule is
+unchanged. Every attached photo shows in the bottom bar as its own
+thumbnail with the existing large X (removes just that one), and
+tapping a thumbnail opens the annotation editor for that photo.
+Recording is not paused or stopped by attaching.
+
+Delivery is extended end to end: the upload sends every attached
+photo (the first on the historic image part, the rest on repeated
+images parts), and the /wear/voice receiver saves each as its own
+file in the muse-voice inbox (<clip>.jpg, <clip>-2.jpg, ...) and
+names every path in the delivered message. Retry, backoff and
+failure-notification behavior is unchanged.
+
+Proven by new unit tests (ReelAttachments add/remove/ordering and
+the multi-image multipart body; the receiver's pytest suite covers
+multi-image save and message naming) and by the new reel-attach e2e:
+two seeded reel photos picked through the real picker, both arrive
+on the receiving side; a second leg removes one via its X and only
+the other arrives; a third leg repeats the pick-and-send unfolded.
+
 * Camera photos saved with orientation baked in (v14)
 <2026-11-29 Sun>
 

@@ -167,4 +167,8 @@ run_leg() { # LEG PICK REMOVE(0/1) EXPECT_ARRIVALS
 
 run_leg leg1 2 0 2
 run_leg leg2 2 1 1
+# Leg 3: same pick-and-send flow on the unfolded inner display.
+_e2e_unfold
+run_leg leg3 2 0 2
+_e2e_posture_reset
 echo "reel-attach OK: picker multi-pick, copies in pending, X removes one, all photos arrive on receiving side"
