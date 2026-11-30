@@ -33,10 +33,18 @@ ffmpeg -v error -f lavfi -i color=c=red:s=480x360 -frames:v 1 "$E2E_OUT/reel-red
 ffmpeg -v error -f lavfi -i color=c=blue:s=480x360 -frames:v 1 "$E2E_OUT/reel-blue.jpg" -y
 adb_e push "$E2E_OUT/reel-red.jpg" /sdcard/Pictures/reel-red.jpg >/dev/null
 adb_e push "$E2E_OUT/reel-blue.jpg" /sdcard/Pictures/reel-blue.jpg >/dev/null
-for f in reel-red.jpg reel-blue.jpg; do
-    adb_e shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$f" >/dev/null 2>&1 || true
+# Wait until the media store actually indexes BOTH images; the scan
+# broadcast is fire-and-forget and races, so re-scan until the query
+# sees both display names.
+for i in $(seq 1 15); do
+    n="$(adb_e shell content query --uri content://media/external/images/media --projection _display_name 2>/dev/null | grep -o 'reel-[a-z]*\.jpg' | sort -u | wc -l)"
+    [ "$n" = 2 ] && break
+    for f in reel-red.jpg reel-blue.jpg; do
+        adb_e shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$f" >/dev/null 2>&1 || true
+    done
+    sleep 2
 done
-sleep 2
+[ "$n" = 2 ] || { echo "e2e: FAIL - media store never indexed both seeded images (saw $n)" >&2; exit 1; }
 
 launch_recording() {
     e2e_launch "$PKG/.MainActivity"
