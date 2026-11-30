@@ -82,7 +82,7 @@ PY
 pick_first_n() { # N
     local want="$1" picked=0 i centers=""
     for i in $(seq 1 10); do
-        centers="$(e2e_dump | E2E_WANT="$want" python3 "$E2E_OUT/pick.py")"
+        centers="$(e2e_dump | tee "$E2E_OUT/picker-dump.xml" | E2E_WANT="$want" python3 "$E2E_OUT/pick.py")"
         [ "$(printf '%s\n' "$centers" | grep -c '[0-9]')" = "$want" ] && break
         sleep 2
     done
