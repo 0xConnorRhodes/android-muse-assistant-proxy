@@ -76,8 +76,10 @@ e2e_wait_text "Attached photo" 15
 e2e_screenshot 03-photo-attached
 e2e_assert_status_bar_legible "$E2E_OUT/03-photo-attached.png" "photo-attached"
 # Buttons hidden while attached; the screenshot button must not appear
-# either (one attachment per note — never both).
-if e2e_text_on_screen "Attach photo" || e2e_text_on_screen "Attach screenshot"; then
+# either (one camera/screenshot attachment per note — never both). The
+# reel button stays, so match content-desc exactly: its label
+# ("Attach photos from reel") contains "Attach photo" as a substring.
+if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
     echo "e2e: FAIL — buttons still visible with an attachment" >&2
     exit 1
 fi
