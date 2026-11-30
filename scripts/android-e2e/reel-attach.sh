@@ -93,6 +93,8 @@ pick_first_n() { # N
         sleep 1
     done <<< "$centers"
     [ "$picked" = "$want" ] || { echo "e2e: FAIL - picked $picked of $want" >&2; exit 1; }
+    e2e_screenshot picker-selected
+    e2e_dump > "$E2E_OUT/picker-selected.xml" || true
     if e2e_text_on_screen "Add"; then e2e_tap_text "Add";
     elif e2e_text_on_screen "Done"; then e2e_tap_text "Done";
     else echo "e2e: FAIL - no Add/Done in picker" >&2; e2e_screenshot 99-picker-noconfirm; exit 1; fi
