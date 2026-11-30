@@ -167,8 +167,14 @@ run_leg() { # LEG PICK REMOVE(0/1) EXPECT_ARRIVALS
 
 run_leg leg1 2 0 2
 run_leg leg2 2 1 1
-# Leg 3: same pick-and-send flow on the unfolded inner display.
-_e2e_unfold
+# Leg 3: same pick-and-send flow unfolded (real posture change,
+# the fold-posture mechanism: wm-size overrides destabilize dumps).
+adb_e emu unfold >/dev/null 2>&1 || true
+for i in $(seq 1 25); do
+    [ "$(adb_e shell cmd device_state print-state 2>/dev/null | head -1 | tr -dc '0-9')" = "2" ] && break
+    sleep 1
+done
+sleep 2
 run_leg leg3 2 0 2
-_e2e_posture_reset
+adb_e emu fold >/dev/null 2>&1 || true
 echo "reel-attach OK: picker multi-pick, copies in pending, X removes one, all photos arrive on receiving side"
