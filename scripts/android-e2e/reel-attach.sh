@@ -52,28 +52,29 @@ launch_recording() {
 }
 
 # Tap the first N selectable photo cells in the system photo picker.
-pick_first_n() { # N
-    local want="$1" picked=0 i
-    for i in $(seq 1 6); do
-        centers="$(e2e_dump | E2E_WANT="$want" python3 -c '
+cat > "$E2E_OUT/pick.py" <<'PY'
 import os, re, sys
 xml = sys.stdin.read()
 want = int(os.environ["E2E_WANT"])
 out = []
 for node in re.finditer(r"<node [^>]*>", xml):
     tag = node.group(0)
-    dm = re.search(r"content-desc="([^"]*)"", tag)
+    dm = re.search(r'content-desc="([^"]*)"', tag)
     desc = dm.group(1) if dm else ""
     if not (desc.startswith("Photo") or desc.startswith("Image")):
         continue
-    bm = re.search(r"bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"", tag)
+    bm = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', tag)
     if not bm: continue
     x1, y1, x2, y2 = map(int, bm.groups())
     if x2 - x1 < 40 or y2 - y1 < 40: continue
     out.append(((x1 + x2) // 2, (y1 + y2) // 2))
     if len(out) >= want: break
 for x, y in out: print(x, y)
-')"
+PY
+pick_first_n() { # N
+    local want="$1" picked=0 i centers=""
+    for i in $(seq 1 6); do
+        centers="$(e2e_dump | E2E_WANT="$want" python3 "$E2E_OUT/pick.py")"
         [ -n "$centers" ] && break
         sleep 2
     done
@@ -84,7 +85,6 @@ for x, y in out: print(x, y)
         sleep 1
     done <<< "$centers"
     [ "$picked" = "$want" ] || { echo "e2e: FAIL - picked $picked of $want" >&2; exit 1; }
-    # Confirm the multi-select (AOSP photo picker: Add; some builds: Done).
     if e2e_text_on_screen "Add"; then e2e_tap_text "Add";
     elif e2e_text_on_screen "Done"; then e2e_tap_text "Done";
     else echo "e2e: FAIL - no Add/Done in picker" >&2; e2e_screenshot 99-picker-noconfirm; exit 1; fi
