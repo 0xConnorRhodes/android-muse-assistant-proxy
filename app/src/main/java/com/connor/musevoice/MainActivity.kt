@@ -40,8 +40,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -133,11 +131,6 @@ internal fun initialUiState(permissionGranted: Boolean): UiState =
 /** Runtime permission that covers the whole photo reel on this SDK. */
 internal fun mediaImagesPermission(): String =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-
-/** Wall-clock time of day for a recorded invocation line (v18). */
-internal fun formatInvocationTime(timestampMs: Long): String =
-    java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-        .format(java.util.Date(timestampMs))
 
 /** Elapsed time as m:ss (e.g. "0:42"). */
 internal fun formatElapsed(ms: Long): String {
@@ -393,10 +386,6 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     val appContext = context.applicationContext
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-    // v18 diagnostic: the recorded onShow invocations (power hold,
-    // handle, corner swipe), read fresh on every screen creation so
-    // opening the app after a trigger shows what it actually sent.
-    val invocations = remember { ShowInvocationLog.read(context) }
     // Read the permission synchronously so the first frame is already
     // the right screen (see initialUiState). checkSelfPermission is a
     // local lookup, cheap enough to run during the first composition.
@@ -795,7 +784,6 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                 UiState.Recording -> RecordingScreen(
                     elapsedMs = elapsedMs,
                     levels = levels,
-                    invocations = invocations,
                     attachment = attachment,
                     thumbFile = thumbFile,
                     onTap = {
@@ -849,7 +837,6 @@ private fun RecordingScreen(
     onDeleteReel: (File) -> Unit = {},
     onAnnotateFile: (File) -> Unit = {},
     thumbVersion: Int = 0,
-    invocations: List<ShowInvocation> = emptyList(),
 ) {
     Box(
         modifier = Modifier
@@ -861,54 +848,6 @@ private fun RecordingScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // v18 diagnostic header: app version (a stale install is
-        // visible at a glance) and the recorded onShow invocations,
-        // newest first. Display only; the box-wide tap-to-send is
-        // unchanged.
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 10.dp, start = 16.dp, end = 16.dp)
-                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                .heightIn(max = 380.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = "Muse Voice v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-            )
-            if (invocations.isEmpty()) {
-                Text(
-                    text = "No invocations recorded yet",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                invocations.forEach { entry ->
-                    Text(
-                        text = "${formatInvocationTime(entry.timestampMs)} flags=${entry.flags} " +
-                            "${entry.sources} ${entry.decision.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center,
-                    )
-                    // v19: the full args Bundle under each entry,
-                    // wrapped, so the triggers can be diffed field
-                    // by field. v18 entries recorded no bundle.
-                    Text(
-                        text = entry.bundleText.ifEmpty { "(no bundle recorded)" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.65f),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,

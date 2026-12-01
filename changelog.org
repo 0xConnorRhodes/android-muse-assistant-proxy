@@ -2,6 +2,35 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Show gate removed: every show launches again (v20)
+<2026-12-01 Tue>
+
+Revert to the pre-v16 behavior. Every onShow now launches the
+session UI, whatever its flags or arguments bundle.
+
+Why: v16-v18 tried to admit only the power-button hold and
+dismiss gesture shows. v19 recorded the full onShow arguments
+on Connor's Pixel 9 Pro Fold, and the two identified records
+are indistinguishable. The power-button hold (2026-12-01
+10:45:35) and the handle long-press (2026-12-01 10:38:57) both
+arrive as flags=263 (SHOW_WITH_ASSIST + SHOW_WITH_SCREENSHOT +
+SHOW_SOURCE_ASSIST_GESTURE + the unnamed bit 256), with bundle
+key invocation_type=6, invocation_phone_state=5, and the same
+foreground component. Only the timestamps and the session
+counter differ. No field exists that a gate could key on, so
+the power button working wins, and gesture shows launch too,
+as they did before v16.
+
+ShowSourceGate and its unit tests are deleted. The v19
+diagnostic scaffolding is gone too: the onShow argument
+recording, the persisted show log (ShowInvocationLog and its
+tests), and the log panel on the recording screen. The
+recording screen is back to its pre-v16 layout, including the
+removal of the stale "Muse Voice v18" header text that rode
+with the panel. The v15 attach-photos feature set and all
+other behavior are unchanged. The e2e assist-entry scenario
+now expects a show to launch the recorder.
+
 * Diagnostic build 2: record the full show args (v19)
 <2026-12-01 Tue>
 

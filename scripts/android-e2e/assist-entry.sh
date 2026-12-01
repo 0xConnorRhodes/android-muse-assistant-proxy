@@ -5,13 +5,12 @@
 # on the AVD the assistant role is granted via cmd role (or the
 # legacy secure settings keys).
 #
-# Since v16 the app opens ONLY from the power button long-press.
-# The system assist trigger (KEYCODE_ASSIST long press) reaches
-# onShow with SHOW_SOURCE_ASSIST_GESTURE set (verified on the AVD:
-# flags=7, source=SHOW_SOURCE_ASSIST_GESTURE) and must be dismissed:
-# nothing appears, and the dismissal shows in logcat. The recording
-# flow itself is then exercised by launching MainActivity directly
-# (the proceed path a power-button show takes after onShow).
+# Since v20 every onShow launches the session UI, whatever its
+# flags (revert to pre-v16 behavior: the v19 diagnostic showed the
+# power hold and the handle long-press send identical flags and
+# bundle, so no gate can separate them). The system assist trigger
+# (KEYCODE_ASSIST long press) reaches onShow and must launch the
+# recording flow.
 #
 # Also asserts the manifest facts the default-apps picker enumerates:
 # the VoiceInteractionService with its intent-filter, and supportsAssist.
@@ -70,37 +69,20 @@ fi
 sleep 2 # let the system notice the new assistant
 
 # The assist trigger: KEYCODE_ASSIST long press -> voice interaction
-# session with SHOW_SOURCE_ASSIST_GESTURE -> dismissed (v16, power
-# button only). Nothing may appear, and logcat must show the
-# dismissal with the decoded source.
+# session -> onShow -> recording flow (v20: every show launches).
 adb_e shell logcat -c >/dev/null 2>&1 || true
 adb_e shell input keyevent --longpress KEYCODE_ASSIST >/dev/null 2>&1 || true
-sleep 3
-if e2e_text_on_screen "Recording"; then
-    echo "e2e: FAIL — assist gesture opened the recording flow (v16: power button only)" >&2
-    e2e_screenshot 99-assist-failed
-    exit 1
-fi
-adb_e shell "logcat -d -s MuseVoiceSession:I" 2>/dev/null | grep -q "onShow dismissed.*source=SHOW_SOURCE_ASSIST_GESTURE" || {
-    echo "e2e: FAIL — no assist-gesture dismissal in logcat" >&2
-    e2e_screenshot 99-assist-failed
-    exit 1
-}
-echo "e2e: assist gesture dismissed, nothing opened"
-
-# The proceed path: launch the recording flow directly, as a
-# power-button (SHOW_SOURCE_PUSH_TO_TALK) show does after onShow.
-adb_e shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
 entered=0
 for i in $(seq 1 15); do
     if e2e_text_on_screen "Recording"; then entered=1; break; fi
     sleep 1
 done
 if [ "$entered" -ne 1 ]; then
-    echo "e2e: FAIL — direct launch did not reach the recording flow" >&2
+    echo "e2e: FAIL — assist show did not launch the recording flow" >&2
     e2e_screenshot 99-assist-failed
     exit 1
 fi
+echo "e2e: assist show launched the recording flow"
 e2e_screenshot 01-assist-recording
 e2e_assert_status_bar_legible "$E2E_OUT/01-assist-recording.png" "assist-recording"
 e2e_assert_text "Tap to stop and send"
@@ -109,12 +91,12 @@ top="$(adb_e shell dumpsys activity activities 2>/dev/null | grep -m1 'topResume
 case "$top" in
     *"$PKG"*) ;;
     *)
-        echo "e2e: FAIL — direct launch did not foreground the app; top: $top" >&2
+        echo "e2e: FAIL — assist show did not foreground the app; top: $top" >&2
         exit 1
         ;;
 esac
 
-echo "assist-entry OK: assist gesture dismissed; direct launch -> full-screen recording flow, app in foreground"
+echo "assist-entry OK: assist show -> full-screen recording flow, app in foreground"
 
 # Leave nothing running: back gesture (discard — clip deleted, nothing
 # enqueued), then clean up so later scenarios start from an empty queue.
