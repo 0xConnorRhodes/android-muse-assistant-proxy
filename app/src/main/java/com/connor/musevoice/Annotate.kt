@@ -114,7 +114,6 @@ internal fun flattenAnnotation(source: Bitmap, strokes: List<List<Offset>>, rect
 @Composable
 internal fun AnnotationEditorScreen(
     file: File,
-    saveSignal: Int,
     onDone: () -> Unit,
     onFailed: () -> Unit = {},
 ) {
@@ -143,7 +142,9 @@ internal fun AnnotationEditorScreen(
             onDone()
         }
     }
-    LaunchedEffect(saveSignal) { if (saveSignal > 0) done() }
+    // Sole Back handler while the editor is open (the recording
+    // screen's handler is disabled then): Back saves and closes
+    // only this editor; the attachment and recording are untouched.
     BackHandler { done() }
 
     Box(Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding()) {

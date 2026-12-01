@@ -166,13 +166,18 @@ grep -m1 "onShow flags" "$E2E_OUT/logcat-leg1.txt" || true
 e2e_tap_text "Attach screenshot"
 primary=0
 for i in $(seq 1 16); do
-    if e2e_text_on_screen "Attached screenshot"; then primary=1; break; fi
+    if e2e_text_on_screen "Annotate attachment"; then primary=1; break; fi
     if e2e_text_on_screen "Screenshot blocked"; then break; fi
     sleep 0.5
 done
 if [ "$primary" = 1 ]; then
     echo "e2e: AVD delivered the VIS session-start screenshot (attach with a11y off)"
     fail_if_consent "primary attach"
+    # v21: a successful attach opens the annotation editor at once.
+    # Back closes only the editor; the screenshot stays attached.
+    e2e_screenshot 02-primary-editor-auto-open
+    adb_e shell input keyevent KEYCODE_BACK >/dev/null
+    e2e_wait_text "Attached screenshot" 10
     # Exact desc match: the reel button stays visible and its label
     # ("Attach photos from reel") contains "Attach photo" as a substring.
     if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
@@ -214,7 +219,7 @@ e2e_assert_status_bar_legible "$E2E_OUT/03-fallback-recording.png" "fallback-rec
 e2e_tap_text "Attach screenshot"
 attached=0
 for i in $(seq 1 30); do
-    if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
+    if e2e_text_on_screen "Annotate attachment"; then attached=1; break; fi
     sleep 0.5
 done
 if [ "$attached" != 1 ]; then
@@ -226,6 +231,9 @@ if [ "$attached" != 1 ]; then
     exit 1
 fi
 fail_if_consent "fallback attach"
+# v21: Back closes only the auto-opened editor; attachment stays.
+adb_e shell input keyevent KEYCODE_BACK >/dev/null
+e2e_wait_text "Attached screenshot" 10
 adb_e logcat -d 2>/dev/null | grep -q "screenshotAttached: accessibility capture" || {
     echo "e2e: FAIL — attach did not use the accessibility capture" >&2
     exit 1

@@ -419,7 +419,6 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     var cameraActive by remember { mutableStateOf(false) }
     var annotateActive by remember { mutableStateOf(false) }
     var thumbVersion by remember { mutableStateOf(0) }
-    var annotateSaveSignal by remember { mutableStateOf(0) }
     // While true the app draws NOTHING: the translucent window lets the
     // accessibility fallback capture the app underneath, not us.
     var captureHiding by remember { mutableStateOf(false) }
@@ -489,6 +488,10 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         } else if (saveAttachmentBitmap(appContext, id, bitmap)) {
             attachment = AttachmentKind.SCREENSHOT
             Haptics.attachTick(context)
+            // A screenshot opens its annotation editor at once; the
+            // thumbnail tap stays available for re-editing later.
+            annotateTarget = attachmentFile(appContext, id)
+            annotateActive = true
         } else {
             Log.i("MuseVoice", "screenshotSaveFailed")
             showBlocked("Screenshot blocked")
@@ -735,12 +738,11 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // Back gesture: in the camera viewfinder it returns to the
     // recording screen (the recording is NOT cancelled, no photo);
     // on the recording screen it discards the recording AND any
-    // attachment and sends nothing.
-    BackHandler {
-        if (annotateActive) {
-            annotateSaveSignal++
-            return@BackHandler
-        }
+    // attachment and sends nothing. While the annotation editor is
+    // open this handler is disabled: the editor's own BackHandler is
+    // the only one live, so the first Back closes just the editor
+    // (saving any strokes) and the recording keeps running.
+    BackHandler(enabled = !annotateActive) {
         if (cameraActive) {
             cameraActive = false
             return@BackHandler
@@ -758,7 +760,6 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             captureHiding -> Box(Modifier.fillMaxSize())
             annotateActive && clipId != null -> AnnotationEditorScreen(
                 file = annotateTarget ?: attachmentFile(appContext, clipId!!),
-                saveSignal = annotateSaveSignal,
                 onDone = {
                     annotateActive = false
                     annotateTarget = null
