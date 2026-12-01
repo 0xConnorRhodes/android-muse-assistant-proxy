@@ -2,6 +2,31 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Diagnostic build: record what each trigger actually sends (v18)
+<2026-12-01 Tue>
+
+v17 did not fix the power button on Connor's Pixel 9 Pro Fold,
+with all the settings confirmed correct: Muse Voice is the
+default digital assistant, the latest version is installed, and
+"Press and hold power button" is set to Digital assistant. The
+likely cause is that the Pixel's power hold delivers onShow with
+SHOW_SOURCE_ASSIST_GESTURE and no SHOW_SOURCE_PUSH_TO_TALK, so
+the gate dismisses it exactly like the handle. That is still an
+assumption, and v16 and v17 both shipped on assumptions, so v18
+changes no gate behavior and instead gets the ground truth.
+
+Every onShow now records, before the gate decision: the raw
+flags, the decoded source names, the decision taken, and a
+timestamp. The last 10 are kept in SharedPreferences. The
+recording screen shows the app version at the top (so a stale
+install is visible) and the recorded invocations under it, newest
+first, one line each with time, flags, sources, and decision.
+When nothing has ever been recorded it shows "No invocations
+recorded yet", which is itself evidence: the system never
+invoked the session. After installing v18, try the power hold,
+the handle long-press, and the corner swipe, then open the app
+and read what each one sent.
+
 * Power button fix: push-to-talk wins over assist gesture (v17)
 <2026-12-01 Tue>
 

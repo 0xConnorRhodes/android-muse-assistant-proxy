@@ -56,10 +56,25 @@ private class MuseVoiceSession(
 
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
+        // v18 diagnostic: record every show BEFORE the gate acts,
+        // so what each trigger on the real phone actually sends
+        // (raw flags, decoded sources, decision) survives in
+        // SharedPreferences for the main screen's invocation list.
+        // Recording only: the gate decision itself is unchanged.
+        val decision = ShowSourceGate.decision(flags)
+        ShowInvocationLog.record(
+            service,
+            ShowInvocation(
+                timestampMs = System.currentTimeMillis(),
+                flags = flags,
+                sources = ShowSourceGate.sourceNames(flags),
+                decision = decision,
+            ),
+        )
         // Power button only: an assist-gesture show (handle
         // long-press, corner swipe) is dismissed before anything
         // starts. No screenshot wait, no recording UI, nothing visible.
-        if (ShowSourceGate.decision(flags) == ShowDecision.DISMISS) {
+        if (decision == ShowDecision.DISMISS) {
             Log.i(TAG, "onShow dismissed flags=$flags source=${ShowSourceGate.sourceNames(flags)}")
             finish()
             return
