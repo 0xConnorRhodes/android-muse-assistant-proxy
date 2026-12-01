@@ -56,6 +56,14 @@ private class MuseVoiceSession(
 
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
+        // Power button only: an assist-gesture show (handle
+        // long-press, corner swipe) is dismissed before anything
+        // starts. No screenshot wait, no recording UI, nothing visible.
+        if (ShowSourceGate.decision(flags) == ShowDecision.DISMISS) {
+            Log.i(TAG, "onShow dismissed flags=$flags source=${ShowSourceGate.sourceNames(flags)}")
+            finish()
+            return
+        }
         // A new session: any previous session's screenshot is stale.
         StartScreenshot.beginSession()
         val intent = Intent(service, MainActivity::class.java)
@@ -86,7 +94,7 @@ private class MuseVoiceSession(
         }
         Log.i(
             TAG,
-            "onShow flags=$flags wantsScreenshot=$wantsScreenshot screenshotDisabled=$disabled",
+            "onShow flags=$flags source=${ShowSourceGate.sourceNames(flags)} wantsScreenshot=$wantsScreenshot screenshotDisabled=$disabled",
         )
         if (ScreenshotChooser.hasUsableStartScreenshot(wantsScreenshot, disabled)) {
             handler.postDelayed(finishFallback, SCREENSHOT_WAIT_MS)

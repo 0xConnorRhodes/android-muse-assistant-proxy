@@ -2,6 +2,33 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Power button only: assist-gesture invocations ignored (v16)
+<2026-11-30 Mon>
+
+Muse Voice is the phone's default digital assistant, so the
+system assist gesture (long-pressing the gesture navigation
+handle, or the corner swipe) used to open it too, and it fired
+accidentally when tapping buttons near the bottom of the screen.
+The voice session now checks the show source first: a show
+carrying SHOW_SOURCE_ASSIST_GESTURE is logged and finished
+immediately, before the screenshot wait and before the recording
+screen launches, so nothing appears. Every other source proceeds
+as before, in particular SHOW_SOURCE_PUSH_TO_TALK from the power
+button long-press and shows with no source bits set. The onShow
+log line now includes the decoded source name, so a logcat check
+on the real phone can confirm what each trigger passes.
+
+The decision lives in the pure ShowSourceGate function, covered
+by new unit tests: assist gesture alone dismisses, assist gesture
+combined with SHOW_WITH_SCREENSHOT still dismisses, push-to-talk
+proceeds, zero flags proceeds. Circle to Search on the same
+handle long-press is a separate Google layer and is not affected;
+it stays controlled by the phone's "Hold handle to search"
+setting. The gesture path cannot be exercised on the emulator
+(no Pixel SystemUI gesture routing there); the real-device check
+is a handle long-press expecting nothing and a power long-press
+expecting the recording screen.
+
 * Attach photos from the photo reel (v15)
 <2026-11-29 Sun>
 
