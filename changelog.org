@@ -2,6 +2,20 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Power button fix: push-to-talk wins over assist gesture (v17)
+<2026-12-01 Tue>
+
+v16 also blocked the power button on Pixel phones, because the
+power button long-press carries the gesture source bit too, along
+with SHOW_SOURCE_PUSH_TO_TALK. So no trigger opened Muse Voice
+on the Pixel. v17 lets push-to-talk win: a show with
+SHOW_SOURCE_PUSH_TO_TALK set proceeds even when
+SHOW_SOURCE_ASSIST_GESTURE is also set. A show with only the
+gesture bit is still dismissed, and every other show proceeds as
+before. The onShow log line still decodes all source names, so
+the power press logs the combined source and the handle press
+logs "onShow dismissed".
+
 * Power button only: assist-gesture invocations ignored (v16)
 <2026-11-30 Mon>
 
