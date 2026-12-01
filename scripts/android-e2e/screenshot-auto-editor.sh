@@ -16,7 +16,7 @@ A11Y_SVC="$PKG/.MuseScreenshotAccessibilityService"
 
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
-trap 'adb_e shell wm size reset >/dev/null 2>&1; adb_e shell wm density reset >/dev/null 2>&1; adb_e shell settings put secure enabled_accessibility_services "" >/dev/null 2>&1; adb_e shell settings put secure accessibility_enabled 0 >/dev/null 2>&1' EXIT
+trap 'adb_e shell wm size reset >/dev/null 2>&1; adb_e shell wm density reset >/dev/null 2>&1' EXIT
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
@@ -130,5 +130,6 @@ run_pass folded 1
 adb_e shell wm size 2076x2152 >/dev/null; adb_e shell wm density 480 >/dev/null; sleep 2
 run_pass unfolded 0
 adb_e shell wm size reset >/dev/null; adb_e shell wm density reset >/dev/null
+adb_e shell settings put secure accessibility_enabled 0 >/dev/null 2>&1 || true
 
 echo "screenshot-auto-editor OK: screenshot tap auto-opens editor, Back closes only the editor, annotate + send verified, both postures"
