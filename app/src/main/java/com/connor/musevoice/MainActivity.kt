@@ -40,6 +40,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -868,6 +870,8 @@ private fun RecordingScreen(
                 .align(Alignment.TopCenter)
                 .padding(top = 10.dp, start = 16.dp, end = 16.dp)
                 .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .heightIn(max = 380.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -891,6 +895,15 @@ private fun RecordingScreen(
                             "${entry.sources} ${entry.decision.name}",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.85f),
+                        textAlign = TextAlign.Center,
+                    )
+                    // v19: the full args Bundle under each entry,
+                    // wrapped, so the triggers can be diffed field
+                    // by field. v18 entries recorded no bundle.
+                    Text(
+                        text = entry.bundleText.ifEmpty { "(no bundle recorded)" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.65f),
                         textAlign = TextAlign.Center,
                     )
                 }

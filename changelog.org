@@ -2,6 +2,34 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Diagnostic build 2: record the full show args (v19)
+<2026-12-01 Tue>
+
+v18 got the ground truth on flags: the Pixel power hold sends
+flags=263, which is SHOW_WITH_ASSIST + SHOW_WITH_SCREENSHOT +
+SHOW_SOURCE_ASSIST_GESTURE + bit 256, with no
+SHOW_SOURCE_PUSH_TO_TALK, and the gate dismisses it. But flags
+alone cannot separate the power hold from the handle long-press
+or the corner swipe, which may well send the identical 263.
+
+v19 records everything else the system hands the session, so
+the three triggers can be diffed field by field. Each recorded
+invocation now also carries the complete onShow args Bundle:
+every key and its value, rendered readably, keys sorted. The
+recorded source string decodes every set flag bit by name
+against the VoiceInteractionSession constants. Bit 256 has no
+constant in the current SDK (checked API 35 and API 36; the
+named source bits run 1, 2, 4, 8, 16, 32, 64, 128), so it
+records as UNKNOWN_BIT_256. The recording screen shows the
+bundle contents as wrapped text under each invocation line,
+with the app version still at the top; the list scrolls when it
+grows past the panel. Gate behavior is unchanged, exactly as
+v17 and v18.
+
+After installing v19: power hold once, handle long-press once,
+corner swipe once, then open the app and compare the three
+records.
+
 * Diagnostic build: record what each trigger actually sends (v18)
 <2026-12-01 Tue>
 

@@ -56,19 +56,24 @@ private class MuseVoiceSession(
 
     override fun onShow(args: Bundle?, flags: Int) {
         super.onShow(args, flags)
-        // v18 diagnostic: record every show BEFORE the gate acts,
-        // so what each trigger on the real phone actually sends
-        // (raw flags, decoded sources, decision) survives in
+        // v18/v19 diagnostic: record every show BEFORE the gate
+        // acts, so what each trigger on the real phone actually
+        // sends (raw flags, every flag bit decoded by name, the
+        // full args Bundle, the decision) survives in
         // SharedPreferences for the main screen's invocation list.
         // Recording only: the gate decision itself is unchanged.
         val decision = ShowSourceGate.decision(flags)
+        val bits = ShowInvocationLog.flagNames(flags)
+        val bundleText = ShowInvocationLog.renderBundle(args)
+        Log.i(TAG, "onShow record flags=$flags bits=$bits bundle=$bundleText decision=$decision")
         ShowInvocationLog.record(
             service,
             ShowInvocation(
                 timestampMs = System.currentTimeMillis(),
                 flags = flags,
-                sources = ShowSourceGate.sourceNames(flags),
+                sources = bits,
                 decision = decision,
+                bundleText = bundleText,
             ),
         )
         // Power button only: an assist-gesture show (handle
