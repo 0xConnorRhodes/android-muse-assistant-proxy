@@ -2,6 +2,35 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Screenshot attach opens the annotation editor; Back closes only the editor (v21)
+<2026-12-01 Tue>
+
+Tapping the screenshot button now captures, attaches, and opens
+the annotation editor on the screenshot at once. No extra tap on
+the thumbnail is needed. Tapping the thumbnail still reopens the
+editor for re-editing.
+
+Back while the editor is open closes only the editor. The
+screenshot stays attached and the recording keeps running, so
+the no-annotation path is: tap the screenshot button, tap Back,
+and the note has the screenshot attached with the recording
+untouched. The recording screen's Back handler is disabled
+while the editor is open and the editor's own Back handler (save
+and close) is the only one live, so the first Back can no longer
+reach the recording flow. Once the editor is closed, Back on
+the recording screen discards as before. The old save-signal
+plumbing between the two handlers is gone.
+
+Verified by the new e2e scenario screenshot-auto-editor in both
+postures: screenshot tap auto-opens the editor, Back closes it
+with the screenshot attached and the elapsed clock still
+ticking, drawing after the auto-open and closing with Back
+saves the pen strokes into the attachment, and tapping to send
+uploads the clip with the screenshot (both pending files clear
+only on server accept). screenshot-attach now expects the
+auto-open in its primary and fallback legs; annotate-attach and
+back-discards still pass.
+
 * Show gate removed: every show launches again (v20)
 <2026-12-01 Tue>
 
