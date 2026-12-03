@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* A screenshot and a camera photo can ride the same voice note
+* A screenshot and a camera photo can ride the same voice note (v24)
 <2026-12-03 Thu>
 
 The recording screen's one-attachment limit is gone: a camera photo
