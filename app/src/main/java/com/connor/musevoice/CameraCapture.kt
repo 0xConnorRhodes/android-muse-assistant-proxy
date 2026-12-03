@@ -1,6 +1,7 @@
 package com.connor.musevoice
 
 import android.content.Context
+import androidx.camera.core.AspectRatio
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -63,9 +64,16 @@ internal fun CameraCaptureScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner: LifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember { PreviewView(context) }
+    val previewView = remember {
+        PreviewView(context).apply {
+            // Show the whole capture frame, letterboxed on the black
+            // background; the default FILL_CENTER crops it to fill the
+            // tall screen, which reads as a zoomed-in viewfinder.
+            scaleType = CameraFraming.PREVIEW_SCALE_TYPE
+        }
+    }
     val imageCapture = remember {
-        ImageCapture.Builder()
+        CameraFraming.imageCaptureBuilder()
             // Still shot: flash mode is never set, so the flash is off.
             .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
             .build()
@@ -127,7 +135,7 @@ internal fun CameraCaptureScreen(
     LaunchedEffect(Unit) {
         val provider = ProcessCameraProvider.getInstance(context).await(context)
         provider.unbindAll()
-        val preview = Preview.Builder().build().also {
+        val preview = CameraFraming.previewBuilder().build().also {
             it.setSurfaceProvider(previewView.surfaceProvider)
         }
         provider.bindToLifecycle(
@@ -190,6 +198,36 @@ internal fun CameraCaptureScreen(
             )
         }
     }
+}
+
+/**
+ * Viewfinder framing: the preview shows exactly what a capture will
+ * contain, the same field of view and the same center.
+ *
+ * Both use cases are pinned to one aspect ratio so CameraX resolves
+ * the same sensor frame for the preview stream and the still capture.
+ * Unpinned, the two use cases pick their resolutions independently
+ * and can land on different crops of the sensor. 4:3 is the frame the
+ * capture already resolves to (4000x3000), so pinning it does not
+ * change the captured photo; it only makes the preview match it.
+ *
+ * The PreviewView scale type is FIT_CENTER, which letterboxes the
+ * whole frame inside the full-screen view. The PreviewView default,
+ * FILL_CENTER, scales the frame up until the tall screen is covered
+ * and crops away the sides, so the preview looks zoomed in compared
+ * to the photo that gets saved and the frame the user composes
+ * against is not the frame that is captured.
+ */
+internal object CameraFraming {
+    val ASPECT_RATIO: Int = AspectRatio.RATIO_4_3
+    val PREVIEW_SCALE_TYPE: PreviewView.ScaleType =
+        PreviewView.ScaleType.FIT_CENTER
+
+    fun previewBuilder(): Preview.Builder =
+        Preview.Builder().setTargetAspectRatio(ASPECT_RATIO)
+
+    fun imageCaptureBuilder(): ImageCapture.Builder =
+        ImageCapture.Builder().setTargetAspectRatio(ASPECT_RATIO)
 }
 
 /** ListenableFuture.await() without pulling in the futures-ktx artifact. */

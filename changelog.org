@@ -23,6 +23,20 @@ tests and the new screenshot-plus-photo e2e scenario; photo-attach,
 screenshot-attach and fold-posture updated for the per-kind button
 visibility.
 
+* Viewfinder preview now shows exactly what the photo will contain (v23)
+<2026-12-03 Thu>
+
+The camera viewfinder preview was zoomed in and cropped compared
+to the photo it produced. The preview filled the tall screen by
+scaling the camera frame up and cutting off the sides, so the
+saved photo came back wider than what was on screen, and what
+looked centered in the viewfinder was not centered in the photo.
+
+The preview now shows the whole frame the capture will save,
+letterboxed on the viewfinder's black background, and the preview
+and the capture are pinned to the same frame shape so the two
+cannot drift apart. The captured photo itself is unchanged.
+
 * Two-finger tap pauses and resumes a recording (v22)
 <2026-12-03 Thu>
 
