@@ -27,7 +27,7 @@ class CameraFramingTest {
             "a target aspect ratio must be pinned",
             config.containsOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO),
         )
-        return config.retrieveOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO, -1)
+        return config.retrieveOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO) ?: -1
     }
 
     @Test
