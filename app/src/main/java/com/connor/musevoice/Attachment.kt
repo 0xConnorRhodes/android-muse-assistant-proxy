@@ -73,7 +73,7 @@ internal object PrimaryAttachments {
     fun parse(text: String?): List<AttachmentKind> {
         if (text.isNullOrBlank()) return emptyList()
         return text.split(",").mapNotNull { token ->
-            AttachmentKind.entries.firstOrNull { it.name == token.trim() }
+            AttachmentKind.entries.firstOrNull { it.name.equals(token.trim(), ignoreCase = true) }
         }.distinct()
     }
 
