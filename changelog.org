@@ -2,6 +2,20 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* The waveform hides while a recording is paused
+<2026-12-03 Thu>
+
+The level meter is live audio feedback, so it belongs to the
+actively recording state only. Pausing a recording with the
+two-finger tap now hides the waveform entirely, on top of the
+background going gray: no bars are drawn, and the meter stops
+sampling the paused recorder, so its window freezes along with
+the timer and the pre-pause shape is still there when the
+recording resumes. Verified by the RecordingPauseTest unit tests
+and the two-finger-pause e2e scenario, which now asserts the
+waveform is visible while recording, absent while paused, and
+back after resume.
+
 * A screenshot and a camera photo can ride the same voice note (v24)
 <2026-12-03 Thu>
 
