@@ -130,9 +130,14 @@ screenshot_and_check() { # TAG
     adb_e shell settings put secure accessibility_enabled 1 >/dev/null
     sleep 3
     e2e_tap_text "Attach screenshot"
+    # A successful attach auto-opens the annotation editor (v21), so
+    # the wait is for the editor, not the bar: Back then closes only
+    # the editor and the bar shows with the screenshot attached. (This
+    # leg timed out on the bar text with the editor open — the same
+    # wait screenshot-attach leg 2 already uses.)
     local attached=0
     for i in $(seq 1 50); do
-        if e2e_text_on_screen "Attached screenshot"; then attached=1; break; fi
+        if e2e_text_on_screen "Annotate attachment"; then attached=1; break; fi
         if e2e_text_on_screen "Screenshot blocked"; then
             adb_e logcat -d > "$E2E_OUT/logcat-fold-$tag.txt" 2>/dev/null || true
             echo "e2e: FAIL — screenshot tap came back blocked ($tag); app log tail:" >&2
@@ -150,6 +155,9 @@ screenshot_and_check() { # TAG
         e2e_screenshot "99-fold-screenshot-timeout-$tag"
         exit 1
     fi
+    # Back closes only the auto-opened editor; the screenshot stays.
+    adb_e shell input keyevent KEYCODE_BACK >/dev/null
+    e2e_wait_text "Attached screenshot" 10
     # The Screenshot button hides while a screenshot is attached;
     # the Photo button stays (one of each kind). Exact desc matches:
     # the reel button's label contains "Attach photo" as a substring.
