@@ -25,9 +25,9 @@ class CameraFramingTest {
     private fun targetAspectRatio(config: Config): Int {
         assertTrue(
             "a target aspect ratio must be pinned",
-            config.hasOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO),
+            config.containsOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO),
         )
-        return config.retrieveOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO)
+        return config.retrieveOption(ImageOutputConfig.OPTION_TARGET_ASPECT_RATIO, -1)
     }
 
     @Test
