@@ -23,6 +23,36 @@ tests and the new screenshot-plus-photo e2e scenario; photo-attach,
 screenshot-attach and fold-posture updated for the per-kind button
 visibility.
 
+* Two-finger tap pauses and resumes a recording (v22)
+<2026-12-03 Thu>
+
+While recording, a two-finger tap on the recording screen pauses:
+capture stops for real (MediaRecorder.pause), the red background
+goes to gray, and the on-screen timer freezes. A second two-finger
+tap resumes: the background goes back to red and the timer
+continues from where it froze. The paused span never reaches the
+clip and never counts on the timer: the RecordTimer behind the
+display counts only unpaused spans, so the clock and the clip
+agree. Audio focus stays held through a pause (the session is
+still live, so other media stays paused), and tapping to send
+while paused sends everything captured up to the pause, as a send
+while recording always has.
+
+The recording screen's tap handling is now one detector for both
+gestures: a one-finger tap still stops and sends, a press a button
+or the attachment bar already took still fires neither, and a
+two-finger hold or swipe does nothing rather than sending. Pause
+and resume carry haptic cues, because the gesture is used without
+looking: one short tick for the pause, the start pattern for the
+resume.
+
+Covered by RecordingPauseTest (the timer state machine and the
+gesture classification) and the e2e scenario two-finger-pause,
+which drives real two-finger taps with the MT injector: timer
+ticking, a pause freezes it with the background gray, a resume
+restarts it with the background red, and a send while paused still
+uploads the clip.
+
 * Screenshot attach opens the annotation editor; Back closes only the editor (v21)
 <2026-12-01 Tue>
 
