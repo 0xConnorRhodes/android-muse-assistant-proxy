@@ -2,6 +2,20 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Viewfinder preview now shows exactly what the photo will contain
+<2026-12-03 Thu>
+
+The camera viewfinder preview was zoomed in and cropped compared
+to the photo it produced. The preview filled the tall screen by
+scaling the camera frame up and cutting off the sides, so the
+saved photo came back wider than what was on screen, and what
+looked centered in the viewfinder was not centered in the photo.
+
+The preview now shows the whole frame the capture will save,
+letterboxed on the viewfinder's black background, and the preview
+and the capture are pinned to the same frame shape so the two
+cannot drift apart. The captured photo itself is unchanged.
+
 * Screenshot attach opens the annotation editor; Back closes only the editor (v21)
 <2026-12-01 Tue>
 
