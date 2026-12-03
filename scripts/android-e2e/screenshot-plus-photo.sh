@@ -4,13 +4,21 @@
 # launch) and the Photo button must STAY; attach a photo as well and
 # both thumbnails sit in the bottom bar, both kind files are on disk
 # (<clipId>.shot.jpg + <clipId>.photo.jpg) and the attach-order sidecar
-# lists them in attach order; both buttons are then gone; deleting the
-# screenshot's X leaves the photo attached and brings only the
-# Screenshot button back; Back discards everything, sidecar included.
+# lists them in attach order; both buttons are then gone. Each kind's
+# own X is exercised in the combined state: deleting the screenshot
+# leaves the photo attached and brings only the Screenshot button
+# back; after re-attaching the screenshot (sidecar PHOTO,SCREENSHOT),
+# deleting the photo via its own X leaves the screenshot attached —
+# thumbnail, file, and sidecar all agree — and brings only the Photo
+# button back. The photo is re-attached and the scenario finishes with
+# a real stop-and-send: the pending dir clears only on server accept
+# against the real /wear/voice endpoint, and both images land on the
+# receiving side under the clip id.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
 A11Y_SVC="$PKG/.MuseScreenshotAccessibilityService"
+IMG_DIR="/tmp/assistant-voice"
 
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1 || true
@@ -66,6 +74,57 @@ sidecar() {
     adb_e shell "run-as $PKG sh -c 'cat files/pending/*.attach_order'" 2>/dev/null | tr -d '\r\n '
 }
 
+clip_id_now() {
+    pending_ls | grep '\.ogg$' | head -1 | sed 's/\.ogg$//'
+}
+
+# Exact-desc button counts: SHOT PHOTO CONTEXT. (Exact matches — the
+# reel label contains "Attach photo" only as a substring.)
+expect_buttons() {
+    if [ "$(e2e_desc_count "Attach screenshot")" != "$1" ] || [ "$(e2e_desc_count "Attach photo")" != "$2" ]; then
+        echo "e2e: FAIL — wrong buttons $3 (want screenshot=$1 photo=$2)" >&2
+        exit 1
+    fi
+}
+
+expect_sidecar() { # WANT CONTEXT
+    if [ "$(sidecar)" != "$1" ]; then
+        echo "e2e: FAIL — attach-order sidecar is '$(sidecar)' $2, want $1" >&2
+        exit 1
+    fi
+}
+
+attach_screenshot() {
+    e2e_tap_text "Attach screenshot"
+    local attached=0 i
+    for i in $(seq 1 30); do
+        if e2e_text_on_screen "Annotate attachment"; then attached=1; break; fi
+        sleep 0.5
+    done
+    if [ "$attached" != 1 ]; then
+        echo "e2e: FAIL — screenshot tap never attached" >&2
+        e2e_screenshot 99-screenshot-timeout
+        exit 1
+    fi
+    # The attach auto-opens the annotation editor; Back closes only it.
+    adb_e shell input keyevent KEYCODE_BACK >/dev/null
+    e2e_wait_text "Attached screenshot" 10
+}
+
+attach_photo() {
+    e2e_tap_text "Attach photo"
+    sleep 3 # camera stream up
+    if e2e_text_on_screen "Tap to stop and send"; then
+        echo "e2e: FAIL — viewfinder did not open" >&2
+        e2e_screenshot 99-viewfinder-not-open
+        exit 1
+    fi
+    local W H
+    read W H <<<"$(e2e_disp_size)"
+    adb_e shell input tap $((W / 2)) $((H / 2)) # tap anywhere = capture
+    e2e_wait_text "Attached photo" 15
+}
+
 # A recognizable page underneath for the fallback capture.
 enable_a11y
 adb_e shell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
@@ -83,83 +142,90 @@ e2e_assert_text "Attach screenshot"
 e2e_screenshot 01-recording
 
 # --- attach the screenshot (fallback path) --------------------------------
-e2e_tap_text "Attach screenshot"
-attached=0
-for i in $(seq 1 30); do
-    if e2e_text_on_screen "Annotate attachment"; then attached=1; break; fi
-    sleep 0.5
-done
-if [ "$attached" != 1 ]; then
-    echo "e2e: FAIL — screenshot tap never attached" >&2
-    e2e_screenshot 99-screenshot-timeout
-    exit 1
-fi
-# The attach auto-opens the annotation editor; Back closes only it.
-adb_e shell input keyevent KEYCODE_BACK >/dev/null
-e2e_wait_text "Attached screenshot" 10
+attach_screenshot
 # THE change: the Photo button is still offered; only the Screenshot
-# button hid. Exact desc matches (the reel label contains "Attach
-# photo" as a substring).
-if [ "$(e2e_desc_count "Attach screenshot")" != 0 ] || [ "$(e2e_desc_count "Attach photo")" != 1 ]; then
-    echo "e2e: FAIL — wrong buttons after screenshot attach" >&2
-    exit 1
-fi
+# button hid.
+expect_buttons 0 1 "after screenshot attach"
 e2e_screenshot 02-screenshot-attached-photo-offered
 e2e_assert_status_bar_legible "$E2E_OUT/02-screenshot-attached-photo-offered.png" "screenshot-attached"
 
 # --- attach the photo too ---------------------------------------------------
-e2e_tap_text "Attach photo"
-sleep 3 # camera stream up
-if e2e_text_on_screen "Tap to stop and send"; then
-    echo "e2e: FAIL — viewfinder did not open over the attached screenshot" >&2
-    e2e_screenshot 99-viewfinder-not-open
-    exit 1
-fi
-read W H <<<"$(e2e_disp_size)"
-adb_e shell input tap $((W / 2)) $((H / 2)) # tap anywhere = capture
-e2e_wait_text "Attached photo" 15
+attach_photo
 e2e_assert_text "Attached screenshot" # the screenshot survived the photo attach
 # Both kinds attached: neither button is offered anymore.
-if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
-    echo "e2e: FAIL — buttons still offered with both kinds attached" >&2
-    exit 1
-fi
+expect_buttons 0 0 "with both kinds attached"
 # Both kind files on disk, sidecar in attach order (screenshot first).
 names="$(pending_ls)"
 echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending: $names" >&2; exit 1; }
 echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — no .photo.jpg in pending: $names" >&2; exit 1; }
-if [ "$(sidecar)" != "SCREENSHOT,PHOTO" ]; then
-    echo "e2e: FAIL — attach-order sidecar is '$(sidecar)', want SCREENSHOT,PHOTO" >&2
-    exit 1
-fi
+expect_sidecar "SCREENSHOT,PHOTO" "with both attached"
 e2e_screenshot 03-both-attached
 e2e_assert_status_bar_legible "$E2E_OUT/03-both-attached.png" "both-attached"
 
-# --- delete the screenshot; the photo stays ---------------------------------
+# --- delete the screenshot via its X; the photo stays -----------------------
 # Bars render in attach order, so the first "Delete attachment" X is
 # the screenshot's.
 e2e_tap_text "Delete attachment"
 wait_absent "Attached screenshot"
 e2e_assert_text "Attached photo"
 # Only the Screenshot button comes back.
-if [ "$(e2e_desc_count "Attach screenshot")" != 1 ] || [ "$(e2e_desc_count "Attach photo")" != 0 ]; then
-    echo "e2e: FAIL — wrong buttons after deleting the screenshot" >&2
-    exit 1
-fi
+expect_buttons 1 0 "after deleting the screenshot"
 names="$(pending_ls)"
 if echo "$names" | grep -q "\.shot\.jpg$"; then
     echo "e2e: FAIL — shot file still on disk after its X: $names" >&2
     exit 1
 fi
 echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — photo file lost with the screenshot: $names" >&2; exit 1; }
-if [ "$(sidecar)" != "PHOTO" ]; then
-    echo "e2e: FAIL — attach-order sidecar is '$(sidecar)' after delete, want PHOTO" >&2
-    exit 1
-fi
+expect_sidecar "PHOTO" "after deleting the screenshot"
 e2e_screenshot 04-screenshot-deleted-photo-stays
 
-# --- Back discards clip AND both attachments --------------------------------
-adb_e shell input keyevent KEYCODE_BACK >/dev/null
+# --- re-attach the screenshot ------------------------------------------------
+attach_screenshot
+e2e_assert_text "Attached photo" # the photo survived the screenshot re-attach
+expect_buttons 0 0 "after screenshot re-attach"
+names="$(pending_ls)"
+echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending after re-attach: $names" >&2; exit 1; }
+echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — no .photo.jpg in pending after re-attach: $names" >&2; exit 1; }
+# The re-attached screenshot appends: the photo now leads the order.
+expect_sidecar "PHOTO,SCREENSHOT" "after screenshot re-attach"
+e2e_screenshot 05-screenshot-reattached
+
+# --- delete the PHOTO via its own X; the screenshot stays --------------------
+# Bars render in attach order and the photo's bar now leads, so the
+# first "Delete attachment" X is the photo's own.
+e2e_tap_text "Delete attachment"
+wait_absent "Attached photo"
+e2e_assert_text "Attached screenshot"
+# Only the Photo button comes back.
+expect_buttons 0 1 "after deleting the photo"
+names="$(pending_ls)"
+if echo "$names" | grep -q "\.photo\.jpg$"; then
+    echo "e2e: FAIL — photo file still on disk after its X: $names" >&2
+    exit 1
+fi
+echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — screenshot file lost with the photo: $names" >&2; exit 1; }
+expect_sidecar "SCREENSHOT" "after deleting the photo"
+e2e_screenshot 06-photo-deleted-screenshot-stays
+
+# --- re-attach the photo so the send carries both kinds ----------------------
+attach_photo
+e2e_assert_text "Attached screenshot" # the screenshot survived the photo re-attach
+expect_buttons 0 0 "after photo re-attach"
+names="$(pending_ls)"
+echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending before send: $names" >&2; exit 1; }
+echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — no .photo.jpg in pending before send: $names" >&2; exit 1; }
+expect_sidecar "SCREENSHOT,PHOTO" "after photo re-attach"
+e2e_screenshot 07-both-attached-again
+
+# --- stop-and-send with both attachments -------------------------------------
+# Proven against the REAL /wear/voice endpoint exactly as
+# tap-stops-sends proves it: the worker deletes the clip and its
+# attachments only after the server accepts the upload (2xx), so an
+# empty pending dir for this clip proves delivery; the receiving-side
+# listing then proves both images rode the upload.
+cid="$(clip_id_now)"
+[ -n "$cid" ] || { echo "e2e: FAIL — no pending clip id before send" >&2; exit 1; }
+e2e_tap_text "Recording"
 app_gone=0
 for i in $(seq 1 25); do
     top="$(adb_e shell dumpsys activity activities 2>/dev/null | grep -m1 'topResumedActivity' || true)"
@@ -168,18 +234,33 @@ for i in $(seq 1 25); do
         *) app_gone=1; break ;;
     esac
 done
-[ "$app_gone" = 1 ] || { echo "e2e: FAIL — app still in foreground after back" >&2; exit 1; }
-adb_e logcat -d 2>/dev/null | grep -q "recordingDiscarded" || {
-    echo "e2e: FAIL — no recordingDiscarded log on back" >&2
-    exit 1
-}
-sleep 10
-leftover="$(pending_ls | grep -E '\.(ogg|jpg)$|attach_order' || true)"
-if [ -n "$leftover" ]; then
-    echo "e2e: FAIL — pending dir not empty after discard: $leftover" >&2
+[ "$app_gone" = 1 ] || { echo "e2e: FAIL — app still in foreground after the send tap" >&2; exit 1; }
+cleared=0
+for i in $(seq 1 90); do
+    remaining="$(pending_ls | grep -c '\.ogg$' || true)"
+    if [ "$remaining" = "0" ]; then cleared=1; break; fi
+    sleep 1
+done
+if [ "$cleared" != 1 ]; then
+    echo "e2e: FAIL — pending clip still on the phone 90s after send (ogg count=$remaining)" >&2
     exit 1
 fi
+leftover="$(pending_ls | grep -F "$cid" || true)"
+if [ -n "$leftover" ]; then
+    echo "e2e: FAIL — clip files left in pending after the accepted send: $leftover" >&2
+    exit 1
+fi
+sleep 3
+got="$(ssh -o BatchMode=yes -o ConnectTimeout=10 m "ls $IMG_DIR" 2>/dev/null | grep "^$cid" || true)"
+echo "e2e: receiving side for clip $cid: $got"
+arrived="$(printf '%s\n' "$got" | grep -c '\.jpg$' || true)"
+if [ "$arrived" != "2" ]; then
+    echo "e2e: FAIL — expected both attachments (2 images) on the receiving side for clip $cid, got $arrived" >&2
+    exit 1
+fi
+e2e_screenshot 08-after-send
+
 disable_a11y
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
 
-echo "screenshot-plus-photo OK: both kinds attach, both thumbnails, per-kind X, attach order on disk"
+echo "screenshot-plus-photo OK: both kinds attach, per-kind X in the combined state, send delivers both attachments"
