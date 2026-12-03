@@ -10,6 +10,8 @@ import android.util.Log
  * - Recording started (ready to dictate): two 45 ms pulses with a
  *   60 ms gap (the "Double" preset).
  * - Tap to stop registered (clip queued): the same Double pattern.
+ * - Recording paused (two-finger tap): one short tick. Resuming
+ *   replays the start pattern: capture is running again.
  * The 10-minute cap auto-stop deliberately fires neither cue (watch
  * behavior): it is not a tap, and the clip leaving on its own needs no
  * acknowledgement.
@@ -26,6 +28,9 @@ internal object HapticPatterns {
 
     /** Attach cue: one short tick when a photo/screenshot attaches. */
     val ATTACH = HapticPattern(pulses = 1, lengthMs = 40, gapMs = 0)
+
+    /** Pause cue: one short tick, capture has paused. */
+    val PAUSE = HapticPattern(pulses = 1, lengthMs = 40, gapMs = 0)
 }
 
 internal data class HapticPattern(
@@ -61,6 +66,16 @@ internal object Haptics {
     /** Attach cue: the photo/screenshot is on the recording. */
     fun attachTick(context: Context) {
         play(context, HapticPatterns.ATTACH, "attachTick")
+    }
+
+    /** Paused cue: the two-finger tap landed and capture is paused. */
+    fun recordingPaused(context: Context) {
+        play(context, HapticPatterns.PAUSE, "recordingPaused")
+    }
+
+    /** Resumed cue: capture is running again (the start pattern). */
+    fun recordingResumed(context: Context) {
+        play(context, HapticPatterns.START, "recordingResumed")
     }
 
     /**

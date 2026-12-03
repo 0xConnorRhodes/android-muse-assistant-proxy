@@ -38,6 +38,12 @@ class HapticsTest {
     }
 
     @Test
+    fun pauseCueIsOneShortPulse() {
+        val timings = HapticPatterns.PAUSE.waveformTimings().toList()
+        assertEquals(listOf(0L, 40L), timings)
+    }
+
+    @Test
     fun attachCueIsOneShortPulse() {
         val timings = HapticPatterns.ATTACH.waveformTimings().toList()
         assertEquals(listOf(0L, 40L), timings)
