@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -72,6 +73,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -95,6 +100,9 @@ const val MAX_RECORD_MS = 600_000
 
 /** Recording screen background (the watch's red). */
 internal val RecordingRed = Color(0xFF8E1F1F)
+
+/** Recording screen background while paused: the red goes to gray. */
+internal val RecordingPausedGray = Color(0xFF616161)
 
 /** Level-meter bar count and shape. */
 internal const val METER_BARS = 28
@@ -372,6 +380,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Pauses the recorder for real: capture stops and the paused span
+     * never reaches the clip (MediaRecorder.pause; minSdk 30 is well
+     * past its API 24 floor). Audio focus stays held: the recording
+     * session continues, so whatever was playing stays paused and the
+     * resume is instant. Returns false when there is no live recorder
+     * to pause, or the recorder refused.
+     */
+    fun pauseRecording(): Boolean {
+        val rec = recorder ?: return false
+        return try {
+            rec.pause()
+            Log.i("MuseVoice", "recordingPaused")
+            true
+        } catch (e: Exception) {
+            Log.i("MuseVoice", "pauseFailed: $e")
+            false
+        }
+    }
+
+    /** Resumes a paused recorder; the clip continues seamlessly. */
+    fun resumeRecording(): Boolean {
+        val rec = recorder ?: return false
+        return try {
+            rec.resume()
+            Log.i("MuseVoice", "recordingResumed")
+            true
+        } catch (e: Exception) {
+            Log.i("MuseVoice", "resumeFailed: $e")
+            false
+        }
+    }
+
     /** Max amplitude since the previous call, for the level meter. */
     fun lastAmplitude(): Int = try {
         recorder?.maxAmplitude ?: 0
@@ -406,6 +447,12 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     var levels by remember { mutableStateOf(List(METER_BARS) { 0f }) }
     val currentState by rememberUpdatedState(state)
     val currentRecorderLive by rememberUpdatedState(recorderLive)
+    // The pause-aware clock: elapsedMs is read off it on every tick,
+    // so a pause freezes the on-screen timer exactly where it stopped,
+    // and the timer counts only the spans the recorder captured.
+    val recordTimer = remember { RecordTimer() }
+    var paused by remember { mutableStateOf(false) }
+    val currentPaused by rememberUpdatedState(paused)
 
     // --- attachment state ------------------------------------------------
     // The clip id the attachment is keyed to (null until recording runs).
@@ -458,6 +505,8 @@ private fun MuseVoiceScreen(activity: MainActivity) {
 
     fun beginRecording() {
         elapsedMs = 0
+        recordTimer.start(SystemClock.uptimeMillis())
+        paused = false
         levels = List(METER_BARS) { 0f }
         clipId = activity.startRecording { msg -> state = UiState.Error(msg) }
         recorderLive = clipId != null
@@ -465,6 +514,31 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         activity.setMaxDurationListener {
             // Cap reached: send what we have, without the tap cue.
             finishRecording(fromTap = false)
+        }
+    }
+
+    /**
+     * The two-finger tap: pause, or resume when already paused. The
+     * recorder pauses for real and the RecordTimer freezes with it,
+     * so the on-screen clock and the clip agree. The state flips
+     * only when the recorder accepted the call; a refused pause
+     * leaves everything running.
+     */
+    fun togglePause() {
+        if (!currentRecorderLive) return
+        val now = SystemClock.uptimeMillis()
+        if (currentPaused) {
+            if (activity.resumeRecording()) {
+                recordTimer.resume(now)
+                paused = false
+                Haptics.recordingResumed(context)
+            }
+        } else {
+            if (activity.pauseRecording()) {
+                recordTimer.pause(now)
+                paused = true
+                Haptics.recordingPaused(context)
+            }
         }
     }
 
@@ -704,12 +778,14 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         }
     }
 
-    // Elapsed timer while recording.
+    // Elapsed timer while recording: read off the RecordTimer,
+    // which counts only unpaused spans, so the display freezes for
+    // the length of a pause and resumes where it left off.
     LaunchedEffect(recorderLive) {
         if (recorderLive) {
             while (true) {
                 delay(200)
-                elapsedMs += 200
+                elapsedMs = recordTimer.elapsedMs(SystemClock.uptimeMillis())
                 if (currentState !is UiState.Recording) break
             }
         }
@@ -784,12 +860,14 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             else -> when (val s = state) {
                 UiState.Recording -> RecordingScreen(
                     elapsedMs = elapsedMs,
+                    paused = paused,
                     levels = levels,
                     attachment = attachment,
                     thumbFile = thumbFile,
                     onTap = {
                         if (currentRecorderLive) finishRecording(fromTap = true)
                     },
+                    onTwoFingerTap = { togglePause() },
                     onPhoto = { onPhotoTap() },
                     onScreenshot = { onScreenshotTap() },
                     onDeleteAttachment = {
@@ -825,10 +903,12 @@ private fun MuseVoiceScreen(activity: MainActivity) {
 @Composable
 private fun RecordingScreen(
     elapsedMs: Long,
+    paused: Boolean,
     levels: List<Float>,
     attachment: AttachmentKind?,
     thumbFile: File?,
     onTap: () -> Unit,
+    onTwoFingerTap: () -> Unit,
     onPhoto: () -> Unit,
     onScreenshot: () -> Unit,
     onDeleteAttachment: () -> Unit,
@@ -842,9 +922,63 @@ private fun RecordingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RecordingRed)
+            .background(if (paused) RecordingPausedGray else RecordingRed)
             .pointerInput(Unit) {
-                detectTapGestures(onTap = { onTap() })
+                // One detector for both taps on the empty screen: a
+                // one-finger tap stops and sends (unchanged), a
+                // two-finger tap toggles the pause. A press a child
+                // control already consumed (the button stack, the
+                // attachment bar) or one the system cancelled is
+                // spoiled and fires neither, as the old
+                // detectTapGestures(onTap) behaved.
+                awaitPointerEventScope {
+                    while (true) {
+                        var event = awaitPointerEvent()
+                        while (event.changes.none { it.changedToDown() }) {
+                            event = awaitPointerEvent()
+                        }
+                        val slop = viewConfiguration.touchSlop
+                        val origins = mutableMapOf<PointerId, Offset>()
+                        var maxPointers = 0
+                        var moved = false
+                        var spoiled = false
+                        var startMs = Long.MAX_VALUE
+                        var endMs = 0L
+                        fun consider(e: PointerEvent) {
+                            maxPointers = maxOf(
+                                maxPointers,
+                                e.changes.count { it.pressed },
+                            )
+                            for (c in e.changes) {
+                                if (c.isConsumed) spoiled = true
+                                if (!c.pressed && c.previousPressed &&
+                                    !c.changedToUp()
+                                ) {
+                                    // A system cancel, not a lift.
+                                    spoiled = true
+                                }
+                                startMs = minOf(startMs, c.uptimeMillis)
+                                endMs = maxOf(endMs, c.uptimeMillis)
+                                val origin = origins.getOrPut(c.id) { c.position }
+                                if ((c.position - origin).getDistance() > slop) {
+                                    moved = true
+                                }
+                            }
+                        }
+                        consider(event)
+                        while (event.changes.any { it.pressed }) {
+                            event = awaitPointerEvent()
+                            consider(event)
+                        }
+                        when (classifyRecordGesture(
+                            maxPointers, moved, endMs - startMs, spoiled,
+                        )) {
+                            RecordGesture.SINGLE_TAP -> onTap()
+                            RecordGesture.TWO_FINGER_TAP -> onTwoFingerTap()
+                            null -> {}
+                        }
+                    }
+                }
             }
             .statusBarsPadding()
             .navigationBarsPadding(),
