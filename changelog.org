@@ -2,6 +2,27 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* A screenshot and a camera photo can ride the same voice note
+<2026-12-03 Thu>
+
+The recording screen's one-attachment limit is gone: a camera photo
+and a screenshot can both be attached to the same note, one of each.
+Attach either one and the other kind's button stays available; each
+attachment gets its own thumbnail with its own X in the bottom bar,
+and removing one leaves the other untouched. Both images upload with
+the clip in the order they were attached (the first rides the legacy
+image part, the second the multi-image part the reel picks already
+use; the /wear/voice receiver already accepts both).
+
+Each kind now saves to its own file (pending/<clipId>.photo.jpg and
+pending/<clipId>.shot.jpg) with a small attach-order sidecar, instead
+of sharing one pending/<clipId>.jpg; clips recorded before this
+change keep their single legacy file and still upload it. Verified
+by the PrimaryAttachmentsTest and PrimaryAttachmentsDiskTest unit
+tests and the new screenshot-plus-photo e2e scenario; photo-attach,
+screenshot-attach and fold-posture updated for the per-kind button
+visibility.
+
 * Screenshot attach opens the annotation editor; Back closes only the editor (v21)
 <2026-12-01 Tue>
 

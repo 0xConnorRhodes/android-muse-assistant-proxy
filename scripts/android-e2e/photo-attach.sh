@@ -3,9 +3,10 @@
 # opens the rear-camera viewfinder (recording still running — the
 # elapsed clock keeps ticking and no hint text is on the viewfinder);
 # tapping ANYWHERE takes the picture and returns to the recording
-# screen with the attachment bar at the bottom; the two buttons are
-# gone while attached (one attachment per note); the X deletes at once
-# and the buttons come back; Back in the viewfinder returns WITHOUT a
+# screen with the attachment bar at the bottom; the Photo button is
+# gone while a photo is attached but the Screenshot button stays (one
+# photo AND one screenshot can ride the same note); the X deletes at
+# once and both buttons come back; Back in the viewfinder returns WITHOUT a
 # photo and WITHOUT cancelling the recording; Back on the recording
 # discards the clip AND the attachment (pending dir ends empty).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -75,12 +76,13 @@ adb_e shell input tap $((W / 2)) $((H / 2))
 e2e_wait_text "Attached photo" 15
 e2e_screenshot 03-photo-attached
 e2e_assert_status_bar_legible "$E2E_OUT/03-photo-attached.png" "photo-attached"
-# Buttons hidden while attached; the screenshot button must not appear
-# either (one camera/screenshot attachment per note — never both). The
-# reel button stays, so match content-desc exactly: its label
-# ("Attach photos from reel") contains "Attach photo" as a substring.
-if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
-    echo "e2e: FAIL — buttons still visible with an attachment" >&2
+# The Photo button hides while a photo is attached, but the
+# Screenshot button STAYS: one photo and one screenshot can ride the
+# same note. Match content-desc exactly: the reel button stays too and
+# its label ("Attach photos from reel") contains "Attach photo" as a
+# substring.
+if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 1 ]; then
+    echo "e2e: FAIL — wrong buttons visible with a photo attached" >&2
     exit 1
 fi
 adb_e logcat -d 2>/dev/null | grep -q "attachTick" || {

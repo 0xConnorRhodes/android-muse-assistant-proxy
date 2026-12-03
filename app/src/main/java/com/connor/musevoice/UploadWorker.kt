@@ -19,9 +19,10 @@ import java.util.concurrent.TimeUnit
  * the same endpoint the watch app uses, same token. The clip id goes
  * up with the audio; the server dedupes on it, so a retry after an
  * ambiguous failure can never post the same message twice. When the
- * recording carries an attachment (pending/<clipId>.jpg, written while
- * the clip was still being recorded), the image rides the same
- * multipart upload, so every retry still sends both.
+ * recording carries attachments (see Attachment.kt for the pending/
+ * file layout, written while the clip was still being recorded), the
+ * images ride the same multipart upload, so every retry still sends
+ * them all.
  *
  * Every attempt also sends the clip's record-time stamp
  * (ClipStore.recordedAtMs, captured once when recording started) as

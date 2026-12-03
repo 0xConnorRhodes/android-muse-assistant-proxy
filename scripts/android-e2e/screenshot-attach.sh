@@ -180,8 +180,10 @@ if [ "$primary" = 1 ]; then
     e2e_wait_text "Attached screenshot" 10
     # Exact desc match: the reel button stays visible and its label
     # ("Attach photos from reel") contains "Attach photo" as a substring.
-    if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 0 ]; then
-        echo "e2e: FAIL — buttons still visible with an attachment" >&2
+    # The Screenshot button hides while a screenshot is attached; the
+    # Photo button STAYS (one of each kind can ride the same note).
+    if [ "$(e2e_desc_count "Attach screenshot")" != 0 ] || [ "$(e2e_desc_count "Attach photo")" != 1 ]; then
+        echo "e2e: FAIL — wrong buttons visible with a screenshot attached" >&2
         exit 1
     fi
     assert_attached_not_recording_ui leg1-start-screenshot.jpg "primary"
