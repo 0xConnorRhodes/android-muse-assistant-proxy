@@ -18,13 +18,17 @@ adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null || true
 adb_e shell pm grant "$PKG" android.permission.CAMERA 2>/dev/null || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
-# Ask-first pre-answer so the first-run flow auto-starts recording.
-adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs; cat > shared_prefs/muse_voice_prefs.xml' <<'XML'
+# Later-launch semantics: the one-time first-launch ask already
+# happened (seed the flag while the app is dead). Same push+cp seed
+# photo-attach and reel-attach use: the app reads shared_prefs/muse_voice.xml.
+cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <boolean name=\"attachment_perms_asked\" value=\"true\" />
+    <boolean name="attachment_perms_asked" value="true" />
 </map>
-XML" >/dev/null 2>&1 || true
+XML
+adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
+adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null
 adb_e shell "run-as $PKG rm -rf files/pending" >/dev/null 2>&1 || true
 sleep 1
 
