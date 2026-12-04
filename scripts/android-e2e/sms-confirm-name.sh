@@ -54,13 +54,11 @@ adb_e shell content insert --uri content://com.android.contacts/raw_contacts \
 RID="$(adb_e shell content query --uri content://com.android.contacts/raw_contacts --projection _id \
     | grep -oE "[0-9]+" | sort -n | tail -1)"
 [ -n "$RID" ] || { echo "scenario: raw contact insert failed" >&2; exit 1; }
-adb_e shell content insert --uri content://com.android.contacts/data \
-    --bind raw_contact_id:i:"$RID" --bind mimetype:s:vnd.android.cursor.item/name \
-    --bind "data1:s:$CNAME" >/dev/null
+adb_e shell "content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:$RID --bind mimetype:s:vnd.android.cursor.item/name --bind 'data1:s:$CNAME'" >/dev/null
 adb_e shell content insert --uri content://com.android.contacts/data \
     --bind raw_contact_id:i:"$RID" --bind mimetype:s:vnd.android.cursor.item/phone_v2 \
     --bind "data1:s:$TARGET" --bind data2:i:2 >/dev/null
-echo "DEBUG raw_contacts:" >&2; adb_e shell content query --uri content://com.android.contacts/raw_contacts --projection _id >&2; echo "DEBUG data:" >&2; adb_e shell content query --uri content://com.android.contacts/data --projection raw_contact_id,mimetype,data1 >&2; echo "DEBUG lookup:" >&2; adb_e shell content query --uri "content://com.android.contacts/phone_lookup/$TARGET" --projection display_name >&2
+echo "DEBUG raw_contacts:" >&2; adb_e shell content query --uri content://com.android.contacts/raw_contacts --projection _id >&2; echo "DEBUG data:" >&2; adb_e shell content query --uri content://com.android.contacts/data --projection data1 >&2; echo "DEBUG lookup:" >&2; adb_e shell content query --uri "content://com.android.contacts/phone_lookup/$TARGET" --projection display_name >&2
 i=0; until adb_e shell content query --uri "content://com.android.contacts/phone_lookup/$TARGET" \
         --projection display_name | grep -q "$CNAME"; do
     [ "$i" -lt 15 ] || { echo "scenario: phone lookup never returned the seeded contact" >&2; exit 1; }
