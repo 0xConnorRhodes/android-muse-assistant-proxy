@@ -115,7 +115,7 @@ private fun FailureScreen(commandId: String, onFinish: () -> Unit) {
     ) {
         Text("SMS not sent", style = MaterialTheme.typography.titleLarge, color = Color.White)
         Text("To", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
-        Text(record.to, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+        Text(RecipientLabel.of(context, record.to), style = MaterialTheme.typography.bodyLarge, color = Color.White)
         Text("Message", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
         Surface(
             modifier = Modifier.fillMaxWidth(),

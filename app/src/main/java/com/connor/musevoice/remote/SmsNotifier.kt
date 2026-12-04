@@ -33,7 +33,7 @@ object SmsNotifier {
         ensureChannels(nm, context)
         if (!canPost(context)) return
 
-        val text = "${pending.to}: ${pending.body}"
+        val text = "${RecipientLabel.of(context, pending.to)}: ${pending.body}"
         val openReview = PendingIntent.getActivity(
             context,
             ("review:" + pending.commandId).hashCode(),
@@ -91,8 +91,8 @@ object SmsNotifier {
         val notification: Notification = NotificationCompat.Builder(context, CHANNEL_FAILURES)
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle(context.getString(R.string.sms_notif_failed_title))
-            .setContentText("$to: $reason")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("$to: $reason"))
+            .setContentText("${RecipientLabel.of(context, to)}: $reason")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${RecipientLabel.of(context, to)}: $reason"))
             .setContentIntent(openFailure)
             .setAutoCancel(true)
             .build()

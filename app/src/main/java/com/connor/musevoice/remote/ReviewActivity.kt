@@ -100,6 +100,7 @@ private fun ReviewScreen(commandId: String, onFinish: () -> Unit) {
     var bodyText by remember { mutableStateOf("") }
     var remainingMs by remember { mutableStateOf(0L) }
     var lockedMessage by remember { mutableStateOf(false) }
+    var recipientLabel by remember { mutableStateOf("") }
 
     // Load once; a missing pending means it was already handled (or the
     // notification is stale). A due pending is expired on the spot.
@@ -109,6 +110,7 @@ private fun ReviewScreen(commandId: String, onFinish: () -> Unit) {
             state = ReviewState.NotFound
         } else {
             pending = loaded
+            recipientLabel = RecipientLabel.of(context, loaded.to)
             bodyText = loaded.body
             remainingMs = (loaded.expiresAt - System.currentTimeMillis()).coerceAtLeast(0)
             if (remainingMs <= 0L) expire(context, commandId) { state = ReviewState.Expired }
@@ -148,7 +150,7 @@ private fun ReviewScreen(commandId: String, onFinish: () -> Unit) {
             ) {
                 Text("Review SMS", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text("To", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
-                Text(p.to, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                Text(recipientLabel.ifEmpty { p.to }, style = MaterialTheme.typography.bodyLarge, color = Color.White)
                 Text("Message", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.6f))
                 OutlinedTextField(
                     value = bodyText,

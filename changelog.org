@@ -2,6 +2,19 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* SMS send confirmations show the contact name with the number
+<2026-12-04 Fri>
+
+A text to a number that is not on the no-ask list asks for
+confirmation before it sends, and that prompt used to show only
+the phone number. The confirmation notification, the review
+screen, and the failure screen now show the recipient as
+Name (number), with the name resolved on the phone from the
+Contacts provider at display time. A number with no matching
+contact still shows the number alone, and nothing else about
+the send flow changed: no-ask numbers still send immediately
+and group/MMS requests still hand off to Google Messages.
+
 * Any number of camera photos can ride one voice note (v25)
 <2026-12-03 Thu>
 
