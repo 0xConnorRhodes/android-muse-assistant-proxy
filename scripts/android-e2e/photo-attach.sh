@@ -3,10 +3,11 @@
 # opens the rear-camera viewfinder (recording still running — the
 # elapsed clock keeps ticking and no hint text is on the viewfinder);
 # tapping ANYWHERE takes the picture and returns to the recording
-# screen with the attachment bar at the bottom; the Photo button is
-# gone while a photo is attached but the Screenshot button stays (one
-# photo AND one screenshot can ride the same note); the X deletes at
-# once and both buttons come back; Back in the viewfinder returns WITHOUT a
+# screen with the attachment bar at the bottom; the Photo button
+# STAYS while a photo is attached (another photo can always be
+# taken — see multi-photo) and the Screenshot button stays too (one
+# screenshot can ride alongside the photos); the X deletes at once;
+# Back in the viewfinder returns WITHOUT a
 # photo and WITHOUT cancelling the recording; Back on the recording
 # discards the clip AND the attachment (pending dir ends empty).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
@@ -76,12 +77,12 @@ adb_e shell input tap $((W / 2)) $((H / 2))
 e2e_wait_text "Attached photo" 15
 e2e_screenshot 03-photo-attached
 e2e_assert_status_bar_legible "$E2E_OUT/03-photo-attached.png" "photo-attached"
-# The Photo button hides while a photo is attached, but the
-# Screenshot button STAYS: one photo and one screenshot can ride the
-# same note. Match content-desc exactly: the reel button stays too and
-# its label ("Attach photos from reel") contains "Attach photo" as a
-# substring.
-if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 1 ]; then
+# The Photo button STAYS while a photo is attached (another photo
+# can always be taken), and the Screenshot button stays too: photos
+# and one screenshot can ride the same note. Match content-desc
+# exactly: the reel button stays as well and its label ("Attach
+# photos from reel") contains "Attach photo" as a substring.
+if [ "$(e2e_desc_count "Attach photo")" != 1 ] || [ "$(e2e_desc_count "Attach screenshot")" != 1 ]; then
     echo "e2e: FAIL — wrong buttons visible with a photo attached" >&2
     exit 1
 fi

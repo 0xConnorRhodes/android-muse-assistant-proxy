@@ -4,13 +4,14 @@
 # launch) and the Photo button must STAY; attach a photo as well and
 # both thumbnails sit in the bottom bar, both kind files are on disk
 # (<clipId>.shot.jpg + <clipId>.photo.jpg) and the attach-order sidecar
-# lists them in attach order; both buttons are then gone. Each kind's
+# lists them in attach order; the Screenshot button is then gone
+# (the Photo button stays: more photos can always be added). Each kind's
 # own X is exercised in the combined state: deleting the screenshot
-# leaves the photo attached and brings only the Screenshot button
+# leaves the photo attached and brings the Screenshot button
 # back; after re-attaching the screenshot (sidecar PHOTO,SCREENSHOT),
 # deleting the photo via its own X leaves the screenshot attached —
-# thumbnail, file, and sidecar all agree — and brings only the Photo
-# button back. The photo is re-attached and the scenario finishes with
+# thumbnail, file, and sidecar all agree — and the Photo
+# button stays offered throughout. The photo is re-attached and the scenario finishes with
 # a real stop-and-send: the pending dir clears only on server accept
 # against the real /wear/voice endpoint, and both images land on the
 # receiving side under the clip id.
@@ -152,8 +153,9 @@ e2e_assert_status_bar_legible "$E2E_OUT/02-screenshot-attached-photo-offered.png
 # --- attach the photo too ---------------------------------------------------
 attach_photo
 e2e_assert_text "Attached screenshot" # the screenshot survived the photo attach
-# Both kinds attached: neither button is offered anymore.
-expect_buttons 0 0 "with both kinds attached"
+# Both kinds attached: the Screenshot button is gone; the Photo
+# button stays offered (more photos can always be added).
+expect_buttons 0 1 "with both kinds attached"
 # Both kind files on disk, sidecar in attach order (screenshot first).
 names="$(pending_ls)"
 echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending: $names" >&2; exit 1; }
@@ -168,8 +170,8 @@ e2e_assert_status_bar_legible "$E2E_OUT/03-both-attached.png" "both-attached"
 e2e_tap_text "Delete attachment"
 wait_absent "Attached screenshot"
 e2e_assert_text "Attached photo"
-# Only the Screenshot button comes back.
-expect_buttons 1 0 "after deleting the screenshot"
+# The Screenshot button comes back; the Photo button never left.
+expect_buttons 1 1 "after deleting the screenshot"
 names="$(pending_ls)"
 if echo "$names" | grep -q "\.shot\.jpg$"; then
     echo "e2e: FAIL — shot file still on disk after its X: $names" >&2
@@ -182,7 +184,7 @@ e2e_screenshot 04-screenshot-deleted-photo-stays
 # --- re-attach the screenshot ------------------------------------------------
 attach_screenshot
 e2e_assert_text "Attached photo" # the photo survived the screenshot re-attach
-expect_buttons 0 0 "after screenshot re-attach"
+expect_buttons 0 1 "after screenshot re-attach"
 names="$(pending_ls)"
 echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending after re-attach: $names" >&2; exit 1; }
 echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — no .photo.jpg in pending after re-attach: $names" >&2; exit 1; }
@@ -196,7 +198,8 @@ e2e_screenshot 05-screenshot-reattached
 e2e_tap_text "Delete attachment"
 wait_absent "Attached photo"
 e2e_assert_text "Attached screenshot"
-# Only the Photo button comes back.
+# The screenshot stays attached (its button stays hidden) and the
+# Photo button is offered, as it always is now.
 expect_buttons 0 1 "after deleting the photo"
 names="$(pending_ls)"
 if echo "$names" | grep -q "\.photo\.jpg$"; then
@@ -210,7 +213,7 @@ e2e_screenshot 06-photo-deleted-screenshot-stays
 # --- re-attach the photo so the send carries both kinds ----------------------
 attach_photo
 e2e_assert_text "Attached screenshot" # the screenshot survived the photo re-attach
-expect_buttons 0 0 "after photo re-attach"
+expect_buttons 0 1 "after photo re-attach"
 names="$(pending_ls)"
 echo "$names" | grep -q "\.shot\.jpg$" || { echo "e2e: FAIL — no .shot.jpg in pending before send: $names" >&2; exit 1; }
 echo "$names" | grep -q "\.photo\.jpg$" || { echo "e2e: FAIL — no .photo.jpg in pending before send: $names" >&2; exit 1; }

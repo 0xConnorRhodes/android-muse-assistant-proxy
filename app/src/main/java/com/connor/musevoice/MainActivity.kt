@@ -203,9 +203,9 @@ internal object RecordFocus {
  * from the moment it is enqueued.
  *
  * Attachments (the 2026-11 photo/screenshot update, extended
- * 2026-12): a rear-camera photo from the full-screen viewfinder AND
- * a screenshot of the page Connor was on can ride the same recording
- * (one of each, in attach order), plus any number of reel picks. The
+ * 2026-12): rear-camera photos from the full-screen viewfinder (any
+ * number) AND a screenshot of the page Connor was on can ride the
+ * same recording, in attach order, plus any number of reel picks. The
  * queue carries the images with the audio; see UploadWorker and
  * ScreenshotCapture for the screenshot sources (session-start
  * screenshot first, accessibility fallback second, no consent UI).
@@ -458,9 +458,13 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // --- attachment state ------------------------------------------------
     // The clip id the attachment is keyed to (null until recording runs).
     var clipId by remember { mutableStateOf<String?>(null) }
-    // Primary attachments in attach order: a camera photo and a
-    // screenshot can both ride the note now (one of each).
-    var primaries by remember { mutableStateOf<List<AttachmentKind>>(emptyList()) }
+    // Primary attachments in attach order: any number of camera
+    // photos and one screenshot can ride the note.
+    var primaries by remember { mutableStateOf<List<PrimaryEntry>>(emptyList()) }
+    // The file the open viewfinder writes: the next photo's file,
+    // chosen when the Photo button is tapped (a fresh index, so the
+    // new photo never overwrites an attached one).
+    var cameraTarget by remember { mutableStateOf<File?>(null) }
     // Reel picks, in pick order; extra attachments on top of the primary.
     var reelFiles by remember { mutableStateOf<List<File>>(emptyList()) }
     // File the annotation editor is open on (primary or one reel pick).
@@ -474,9 +478,9 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     // The "Screenshot blocked" / "Camera blocked" pill; fades on its own.
     var blockedNotice by remember { mutableStateOf<String?>(null) }
     // Each attached primary's file, in attach order (thumbnail bars).
-    val primaryThumbs: List<Pair<AttachmentKind, File>> =
-        primaries.mapNotNull { kind ->
-            clipId?.let { kind to primaryAttachmentFile(appContext, it, kind) }
+    val primaryThumbs: List<Pair<PrimaryEntry, File>> =
+        primaries.mapNotNull { entry ->
+            clipId?.let { entry to primaryAttachmentFile(appContext, it, entry) }
         }
 
     // --- first-launch permission flow ------------------------------------
@@ -563,13 +567,13 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         if (ScreenshotPixels.isBlockedCapture(bitmap)) {
             Log.i("MuseVoice", "screenshotBlocked: capture empty or uniform")
             showBlocked("Screenshot blocked")
-        } else if (saveAttachmentBitmap(appContext, id, AttachmentKind.SCREENSHOT, bitmap)) {
-            primaries = PrimaryAttachments.add(primaries, AttachmentKind.SCREENSHOT)
+        } else if (saveAttachmentBitmap(appContext, id, PrimaryEntry.Screenshot, bitmap)) {
+            primaries = PrimaryAttachments.addScreenshot(primaries)
             writePrimaryOrder(appContext, id, primaries)
             Haptics.attachTick(context)
             // A screenshot opens its annotation editor at once; the
             // thumbnail tap stays available for re-editing later.
-            annotateTarget = primaryAttachmentFile(appContext, id, AttachmentKind.SCREENSHOT)
+            annotateTarget = primaryAttachmentFile(appContext, id, PrimaryEntry.Screenshot)
             annotateActive = true
         } else {
             Log.i("MuseVoice", "screenshotSaveFailed")
@@ -733,6 +737,7 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             context, Manifest.permission.CAMERA
         ) == PackageManager.PERMISSION_GRANTED
         if (cameraGranted) {
+            cameraTarget = clipId?.let { nextPhotoAttachmentFile(appContext, it) }
             cameraActive = true
         } else {
             Log.i("MuseVoice", "photoBlocked: CAMERA not granted")
@@ -826,6 +831,7 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     BackHandler(enabled = !annotateActive) {
         if (cameraActive) {
             cameraActive = false
+            cameraTarget = null
             return@BackHandler
         }
         if (currentState is UiState.Recording && currentRecorderLive) {
@@ -840,7 +846,7 @@ private fun MuseVoiceScreen(activity: MainActivity) {
             // capture sees the app underneath. Recording keeps running.
             captureHiding -> Box(Modifier.fillMaxSize())
             annotateActive && clipId != null -> AnnotationEditorScreen(
-                file = annotateTarget ?: primaryAttachmentFile(appContext, clipId!!, AttachmentKind.SCREENSHOT),
+                file = annotateTarget ?: primaryAttachmentFile(appContext, clipId!!, PrimaryEntry.Screenshot),
                 onDone = {
                     annotateActive = false
                     annotateTarget = null
@@ -848,13 +854,18 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                 },
                 onFailed = { showBlocked("Screenshot blocked") },
             )
-            cameraActive && clipId != null -> CameraCaptureScreen(
+            cameraActive && clipId != null && cameraTarget != null -> CameraCaptureScreen(
                 elapsedMs = elapsedMs,
-                outputFile = primaryAttachmentFile(appContext, clipId!!, AttachmentKind.PHOTO),
+                outputFile = cameraTarget!!,
                 onPhotoTaken = {
                     cameraActive = false
-                    primaries = PrimaryAttachments.add(primaries, AttachmentKind.PHOTO)
-                    clipId?.let { writePrimaryOrder(appContext, it, primaries) }
+                    val takenIndex =
+                        PrimaryAttachments.photoIndexOf(cameraTarget!!.name, clipId!!)
+                    cameraTarget = null
+                    if (takenIndex != null) {
+                        primaries = PrimaryAttachments.addPhoto(primaries, takenIndex)
+                        writePrimaryOrder(appContext, clipId!!, primaries)
+                    }
                     Haptics.attachTick(context)
                 },
                 onCaptureFailed = {
@@ -876,10 +887,10 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                     onTwoFingerTap = { togglePause() },
                     onPhoto = { onPhotoTap() },
                     onScreenshot = { onScreenshotTap() },
-                    onDeletePrimary = { kind ->
+                    onDeletePrimary = { entry ->
                         clipId?.let { id ->
-                            primaryAttachmentFile(appContext, id, kind).delete()
-                            primaries = PrimaryAttachments.remove(primaries, kind)
+                            primaryAttachmentFile(appContext, id, entry).delete()
+                            primaries = PrimaryAttachments.remove(primaries, entry)
                             writePrimaryOrder(appContext, id, primaries)
                         }
                     },
@@ -890,9 +901,9 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                         clipId?.let { reelFiles = reelAttachmentFiles(appContext, it) }
                         thumbVersion++
                     },
-                    onAnnotatePrimary = { kind ->
+                    onAnnotatePrimary = { entry ->
                         annotateTarget = clipId?.let {
-                            primaryAttachmentFile(appContext, it, kind)
+                            primaryAttachmentFile(appContext, it, entry)
                         }
                         annotateActive = true
                     },
@@ -919,14 +930,14 @@ private fun RecordingScreen(
     elapsedMs: Long,
     paused: Boolean,
     levels: List<Float>,
-    primaries: List<AttachmentKind>,
-    primaryThumbs: List<Pair<AttachmentKind, File>>,
+    primaries: List<PrimaryEntry>,
+    primaryThumbs: List<Pair<PrimaryEntry, File>>,
     onTap: () -> Unit,
     onTwoFingerTap: () -> Unit,
     onPhoto: () -> Unit,
     onScreenshot: () -> Unit,
-    onDeletePrimary: (AttachmentKind) -> Unit,
-    onAnnotatePrimary: (AttachmentKind) -> Unit = {},
+    onDeletePrimary: (PrimaryEntry) -> Unit,
+    onAnnotatePrimary: (PrimaryEntry) -> Unit = {},
     reelFiles: List<File> = emptyList(),
     onReel: () -> Unit = {},
     onDeleteReel: (File) -> Unit = {},
@@ -1035,25 +1046,24 @@ private fun RecordingScreen(
             )
         }
         // Button stack, right side, thumb arc: Photo upper, Screenshot
-        // below it, Reel below that. Each of Photo and Screenshot hides
-        // only while its own kind is attached (the two can ride the
-        // same note, one of each); the Reel button always stays,
-        // because reel picks are extra attachments on top.
+        // below it, Reel below that. The Photo button always stays
+        // (another camera photo can always be added); the Screenshot
+        // button hides while the screenshot is attached (only one
+        // rides the note); the Reel button always stays, because reel
+        // picks are extra attachments on top.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (AttachmentKind.PHOTO !in primaries) {
-                AttachButton(
-                    painter = painterResource(R.drawable.ic_btn_camera),
-                    description = "Attach photo",
-                    onClick = onPhoto,
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-            if (AttachmentKind.SCREENSHOT !in primaries) {
+            AttachButton(
+                painter = painterResource(R.drawable.ic_btn_camera),
+                description = "Attach photo",
+                onClick = onPhoto,
+            )
+            Spacer(Modifier.height(14.dp))
+            if (PrimaryEntry.Screenshot !in primaries) {
                 AttachButton(
                     painter = painterResource(R.drawable.ic_btn_screenshot),
                     description = "Attach screenshot",
@@ -1078,17 +1088,21 @@ private fun RecordingScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                primaryThumbs.forEach { (kind, file) ->
+                primaryThumbs.forEach { (entry, file) ->
                     AttachmentBar(
-                        kind = kind,
+                        description = if (entry is PrimaryEntry.Screenshot) {
+                            "Attached screenshot"
+                        } else {
+                            "Attached photo"
+                        },
                         thumb = rememberAttachmentThumb(file, thumbVersion),
-                        onDelete = { onDeletePrimary(kind) },
-                        onAnnotate = { onAnnotatePrimary(kind) },
+                        onDelete = { onDeletePrimary(entry) },
+                        onAnnotate = { onAnnotatePrimary(entry) },
                     )
                 }
                 reelFiles.forEach { f ->
                     AttachmentBar(
-                        kind = AttachmentKind.PHOTO,
+                        description = "Attached photo",
                         thumb = rememberAttachmentThumb(f, thumbVersion),
                         onDelete = { onDeleteReel(f) },
                         onAnnotate = { onAnnotateFile(f) },
@@ -1127,7 +1141,7 @@ private fun AttachButton(painter: Painter, description: String, onClick: () -> U
  */
 @Composable
 private fun AttachmentBar(
-    kind: AttachmentKind,
+    description: String,
     thumb: ImageBitmap?,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1144,11 +1158,7 @@ private fun AttachmentBar(
         if (thumb != null) {
             Image(
                 bitmap = thumb,
-                contentDescription = if (kind == AttachmentKind.PHOTO) {
-                    "Attached photo"
-                } else {
-                    "Attached screenshot"
-                },
+                contentDescription = description,
                 modifier = Modifier
                     .size(56.dp)
                     .clip(RoundedCornerShape(12.dp))

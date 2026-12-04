@@ -2,6 +2,30 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Any number of camera photos can ride one voice note
+<2026-12-03 Thu>
+
+The recording screen's one-photo limit is gone: the Photo button
+stays available after a photo is attached, so another photo can be
+taken right away, and each photo gets its own thumbnail with its
+own X in the bottom bar, next to the screenshot's. Removing one
+photo leaves the others untouched. All of them upload with the
+clip in the order they were taken (the first rides the legacy
+image part, the rest the multi-image part the reel picks already
+use; the /wear/voice receiver already accepts any number of
+images and delivers every one of them).
+
+The first photo keeps its file name (pending/<clipId>.photo.jpg);
+later photos are indexed (pending/<clipId>.photo-<index>.jpg, the
+index never reused while its file exists, so removing one never
+renumbers the survivors), and the attach-order sidecar gains one
+token per photo (PHOTO, PHOTO-<index>) alongside SCREENSHOT.
+Sidecars written by older builds parse unchanged. Verified by the
+PrimaryAttachmentsTest and PrimaryAttachmentsDiskTest unit tests
+and the new multi-photo e2e scenario; photo-attach and
+screenshot-plus-photo updated for the always-available Photo
+button.
+
 * A screenshot and a camera photo can ride the same voice note (v24)
 <2026-12-03 Thu>
 
