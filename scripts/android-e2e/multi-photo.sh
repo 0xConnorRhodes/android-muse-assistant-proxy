@@ -22,7 +22,7 @@ adb_e shell am force-stop "$PKG"
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs; cat > shared_prefs/muse_voice_prefs.xml' <<'XML'
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
 <map>
-    <boolean name=\"permissions_asked\" value=\"true\" />
+    <boolean name=\"attachment_perms_asked\" value=\"true\" />
 </map>
 XML" >/dev/null 2>&1 || true
 adb_e shell "run-as $PKG rm -rf files/pending" >/dev/null 2>&1 || true
