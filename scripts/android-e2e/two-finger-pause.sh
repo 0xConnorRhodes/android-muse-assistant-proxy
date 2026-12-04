@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # muse_voice two-finger-pause: while recording, a two-finger tap on
 # the recording screen pauses (background red -> gray, timer frozen,
-# capture paused for real), a second two-finger tap resumes
-# (background red again, timer continues from the frozen value), and
-# a one-finger tap while paused still stops and sends.
+# waveform hidden, capture paused for real), a second two-finger tap
+# resumes (background red again, timer continues from the frozen
+# value, waveform back), and a one-finger tap while paused still
+# stops and sends.
 #
 # Two-finger input is injected with the movie_player MT.java injector
 # (app_process multi-pointer injection; the emulator's touch devices
@@ -134,6 +135,95 @@ assert_gray() { # PNG LABEL
     echo "e2e: $2: background gray (rgb=$rgb)"
 }
 
+# Max fraction of near-white pixels in any row of the level-meter
+# band. The meter's bars are white (alpha .9) over the background,
+# so while recording some row in the band is mostly white (the bars
+# span ~73% of the band's width even at minimum height); while
+# paused the band is bare background and no row comes close. The
+# band excludes the white text: title and timer sit above it, the
+# hint and the button stack below it.
+meter_white_fraction() { # PNG
+    python3 - "$1" <<'PYEOF2'
+import struct, sys, zlib
+data = open(sys.argv[1], "rb").read()
+assert data[:8] == b"\x89PNG\r\n\x1a\n", "not a png"
+pos, idat, w, h, ctype = 8, b"", 0, 0, 0
+while pos < len(data):
+    (ln,) = struct.unpack(">I", data[pos:pos + 4])
+    typ, chunk = data[pos + 4:pos + 8], data[pos + 8:pos + 8 + ln]
+    pos += 12 + ln
+    if typ == b"IHDR":
+        w, h = struct.unpack(">II", chunk[:8])
+        ctype = chunk[9]
+    elif typ == b"IDAT":
+        idat += chunk
+    elif typ == b"IEND":
+        break
+bpp = 4 if ctype == 6 else 3
+raw = zlib.decompress(idat)
+stride = w * bpp
+rows, prev, off = [], bytearray(stride), 0
+for _ in range(h):
+    f = raw[off]; off += 1
+    line = bytearray(raw[off:off + stride]); off += stride
+    if f == 1:
+        for i in range(bpp, stride): line[i] = (line[i] + line[i - bpp]) & 0xff
+    elif f == 2:
+        for i in range(stride): line[i] = (line[i] + prev[i]) & 0xff
+    elif f == 3:
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            line[i] = (line[i] + ((a + prev[i]) >> 1)) & 0xff
+    elif f == 4:
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            p = a + b - c
+            pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+            line[i] = (line[i] + pr) & 0xff
+    rows.append(bytes(line))
+    prev = line
+x0, x1 = int(w * 0.08), int(w * 0.80)
+best = 0.0
+for yy in range(int(h * 0.45), int(h * 0.80)):
+    row = rows[yy]
+    n = cnt = 0
+    for xx in range(x0, x1):
+        o = xx * bpp
+        n += 1
+        if row[o] > 200 and row[o + 1] > 200 and row[o + 2] > 200:
+            cnt += 1
+    frac = cnt / n
+    if frac > best:
+        best = frac
+print(f"{best:.3f}")
+PYEOF2
+}
+
+assert_waveform_shown() { # PNG LABEL
+    local frac
+    frac=$(meter_white_fraction "$1") || { echo "e2e: FAIL - $2: screenshot decode failed" >&2; exit 1; }
+    if python3 -c "exit(0 if $frac >= 0.35 else 1)"; then
+        echo "e2e: $2: waveform visible (white fraction $frac)"
+    else
+        echo "e2e: FAIL - $2: waveform not visible (white fraction $frac)" >&2
+        exit 1
+    fi
+}
+
+assert_waveform_hidden() { # PNG LABEL
+    local frac
+    frac=$(meter_white_fraction "$1") || { echo "e2e: FAIL - $2: screenshot decode failed" >&2; exit 1; }
+    if python3 -c "exit(0 if $frac <= 0.10 else 1)"; then
+        echo "e2e: $2: waveform hidden (white fraction $frac)"
+    else
+        echo "e2e: FAIL - $2: waveform still visible (white fraction $frac)" >&2
+        exit 1
+    fi
+}
+
 tap2_screen() {
     local wh w h
     wh=$(e2e_disp_size); w=${wh%% *}; h=${wh##* }
@@ -157,6 +247,7 @@ fi
 echo "e2e: elapsed clock ticking ($t1 -> $t2)"
 e2e_screenshot 01-recording
 assert_red "$E2E_OUT/01-recording.png" "recording"
+assert_waveform_shown "$E2E_OUT/01-recording.png" "recording"
 
 # Pause: two-finger tap. Timer must freeze, background must go gray.
 sleep 2
@@ -176,6 +267,7 @@ fi
 echo "e2e: pause cue logged"
 e2e_screenshot 02-paused
 assert_gray "$E2E_OUT/02-paused.png" "paused"
+assert_waveform_hidden "$E2E_OUT/02-paused.png" "paused"
 
 # Resume: two-finger tap again. Timer advances, background red again.
 tap2_screen
@@ -188,6 +280,7 @@ fi
 echo "e2e: elapsed clock ticking after resume ($r1 -> $r2)"
 e2e_screenshot 03-resumed
 assert_red "$E2E_OUT/03-resumed.png" "resumed"
+assert_waveform_shown "$E2E_OUT/03-resumed.png" "resumed"
 
 # Pause once more, then send WHILE PAUSED with the one-finger tap.
 tap2_screen
@@ -223,4 +316,4 @@ if [ "$cleared" -ne 1 ]; then
     exit 1
 fi
 
-echo "two-finger-pause OK: pause froze the timer on gray, resume restarted it on red, send while paused uploaded the clip"
+echo "two-finger-pause OK: pause froze the timer on gray with the waveform hidden, resume restarted it on red with the waveform back, send while paused uploaded the clip"

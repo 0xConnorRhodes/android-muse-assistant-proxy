@@ -145,4 +145,13 @@ class RecordingPauseTest {
             classifyRecordGesture(2, movedBeyondSlop = false, durationMs = 80, spoiled = true),
         )
     }
+
+    @Test
+    fun waveformShowsOnlyWhileActivelyRecording() {
+        // The waveform is live audio feedback: on screen while the
+        // recorder is running, hidden for the whole pause (the state
+        // the sampler and the recording screen both key off).
+        assertTrue(waveformVisible(paused = false))
+        assertFalse(waveformVisible(paused = true))
+    }
 }

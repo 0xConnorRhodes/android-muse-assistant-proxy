@@ -104,3 +104,15 @@ internal fun classifyRecordGesture(
     maxPointers >= 2 -> null
     else -> RecordGesture.SINGLE_TAP
 }
+
+/**
+ * Whether the level meter (the waveform) may be on screen and fed.
+ * The meter is live audio feedback, so it belongs to the actively
+ * recording state only: while paused it is hidden entirely and the
+ * sampler does not read the paused recorder, so the meter's window
+ * freezes along with the timer and the pre-pause shape is still
+ * there when the recording resumes. Pure so the rule is
+ * unit-testable; the recording screen and the sampler both key off
+ * it.
+ */
+internal fun waveformVisible(paused: Boolean): Boolean = !paused

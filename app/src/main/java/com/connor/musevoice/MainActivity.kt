@@ -802,12 +802,16 @@ private fun MuseVoiceScreen(activity: MainActivity) {
     }
 
     // Level meter: poll the recorder amplitude ~10x/s and shift the
-    // rolling window.
+    // rolling window. While paused the waveform is hidden and the
+    // window freezes with the timer: nothing is sampled off a paused
+    // recorder, so the pre-pause shape is still there on resume.
     LaunchedEffect(recorderLive) {
         if (recorderLive) {
             while (currentState is UiState.Recording) {
-                val level = meterLevel(activity.lastAmplitude())
-                levels = levels.drop(1) + level
+                if (waveformVisible(currentPaused)) {
+                    val level = meterLevel(activity.lastAmplitude())
+                    levels = levels.drop(1) + level
+                }
                 delay(100)
             }
         }
@@ -1027,13 +1031,25 @@ private fun RecordingScreen(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(32.dp))
-            LevelMeter(
-                levels = levels,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 32.dp)
-                    .height(120.dp),
-            )
+            if (waveformVisible(paused)) {
+                LevelMeter(
+                    levels = levels,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp)
+                        .height(120.dp),
+                )
+            } else {
+                // Paused: the waveform is live audio feedback, so it
+                // is hidden entirely. An equal-size spacer keeps the
+                // rest of the screen exactly where it was.
+                Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 32.dp)
+                        .height(120.dp),
+                )
+            }
             Spacer(Modifier.weight(1f))
             Text(
                 text = "Tap to stop and send",
