@@ -118,9 +118,7 @@ class RecipientLabelTest {
             val cmd = """{"command_id":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","to":"15555550100","body":"hi seth"}"""
             runBlocking { SmsCommands.execute(context, cmd) }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val texts = shadowOf(nm).allNotifications.mapNotNull {
-                it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-            }
+            val texts = nm.activeNotifications.mapNotNull { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() }
             assertTrue(
                 "pending notification texts were: " + texts,
                 texts.any { it.startsWith("Alex Example (15555550100): ") },
