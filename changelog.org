@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Any number of camera photos can ride one voice note
+* Any number of camera photos can ride one voice note (v25)
 <2026-12-03 Thu>
 
 The recording screen's one-photo limit is gone: the Photo button
