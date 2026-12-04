@@ -101,11 +101,12 @@ attach_and_check() { # TAG
     read W H <<<"$(e2e_disp_size)"
     adb_e shell input tap $((W / 2)) $((H / 2)) # tap anywhere = capture
     e2e_wait_text "Attached photo" 15
-    # The Photo button hides while a photo is attached; the Screenshot
-    # button stays (one of each kind can ride the same note). Exact
-    # desc matches, not text_on_screen: the reel button's label
-    # contains "Attach photo" as a substring.
-    if [ "$(e2e_desc_count "Attach photo")" != 0 ] || [ "$(e2e_desc_count "Attach screenshot")" != 1 ]; then
+    # The Photo button STAYS offered while a photo is attached (any
+    # number of photos can ride one note); the Screenshot button stays
+    # too (one screenshot can ride alongside). Exact desc matches, not
+    # text_on_screen: the reel button's label contains "Attach photo"
+    # as a substring.
+    if [ "$(e2e_desc_count "Attach photo")" != 1 ] || [ "$(e2e_desc_count "Attach screenshot")" != 1 ]; then
         echo "e2e: FAIL — wrong buttons visible with a photo attached ($tag)" >&2
         exit 1
     fi
