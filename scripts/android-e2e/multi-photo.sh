@@ -16,6 +16,7 @@ IMG_DIR="/tmp/assistant-voice"
 
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO 2>/dev/null || true
 adb_e shell pm grant "$PKG" android.permission.CAMERA 2>/dev/null || true
+adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 adb_e shell am force-stop "$PKG"
 # Ask-first pre-answer so the first-run flow auto-starts recording.
 adb_e shell "run-as $PKG sh -c 'mkdir -p shared_prefs; cat > shared_prefs/muse_voice_prefs.xml' <<'XML'
