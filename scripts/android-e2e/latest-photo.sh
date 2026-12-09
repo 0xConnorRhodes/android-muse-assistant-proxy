@@ -92,10 +92,12 @@ cleanup() {
         adb_e shell rm -f "/sdcard/Pictures/$f" >/dev/null 2>&1 || true
         adb_e shell content delete --uri content://media/external/images/media --where "_display_name='$f'" >/dev/null 2>&1 || true
     done
-    # Clips this run left pending (never sent: leg 2, leg 3).
+    # Clips this run left pending (never sent: leg 2, leg 3). Only ever
+    # the ids this run tracked — Connor's own clips are never touched.
     for cid in $MY_CLIPS; do
-        adb_e shell "run-as $PKG sh -c 'rm -f files/pending/$cid.*'" >/dev/null 2>&1 || true
+        adb_e shell "run-as $PKG sh -c \"rm -f files/pending/$cid.*\"" >/dev/null 2>&1 || true
     done
+    adb_e shell "run-as $PKG ls files/pending" > "$E2E_OUT/pending-after-cleanup.txt" 2>/dev/null || true
 }
 trap cleanup EXIT
 
