@@ -83,10 +83,8 @@ server_files() { # CLIPID - lists receiving-side files for the clip, via mainfra
     ssh -o BatchMode=yes -o ConnectTimeout=10 m "ls $IMG_DIR" 2>/dev/null | grep "^$1" || true
 }
 
-pull_pending() { # REMOTE_NAME LOCAL_PATH — run-as cp + pull (binary-safe)
-    adb_e shell "run-as $PKG cp files/pending/$1 /data/local/tmp/e2e_pull.jpg" >/dev/null
-    adb_e pull /data/local/tmp/e2e_pull.jpg "$2" >/dev/null
-    adb_e shell rm -f /data/local/tmp/e2e_pull.jpg >/dev/null
+pull_pending() { # REMOTE_NAME LOCAL_PATH — exec-out run-as cat (binary-safe stream; app uid cannot cp into /data/local/tmp)
+    adb_e exec-out run-as "$PKG" cat "files/pending/$1" > "$2"
 }
 
 jpg_dims() { # FILE -> WIDTHxHEIGHT
