@@ -164,11 +164,15 @@ fi
 # the app would rightly attach a different "newest" than the probe
 # saw. Then the real-device probe below reads the newest APP-VISIBLE
 # image — the same view the app's query gets.
-for i in $(seq 1 30); do
+for i in $(seq 1 22); do
     pend="0"
     for f in latest-old.jpg latest-new.jpg; do
         p="$(adb_e shell content query --uri content://media/external/images/media --projection is_pending --where "\"_display_name='$f'\"" 2>/dev/null | grep -o 'is_pending=[0-9]' | head -1 | cut -d= -f2)"
-        [ "$p" = "1" ] && pend=1
+        if [ "$p" = "1" ]; then
+            pend=1
+            # A row stuck pending is exactly what a re-scan unpicks.
+            adb_e shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$f" >/dev/null 2>&1 || true
+        fi
     done
     [ "$pend" = "0" ] && break
     sleep 2
