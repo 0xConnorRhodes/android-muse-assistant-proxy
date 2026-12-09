@@ -1,9 +1,11 @@
 package com.connor.musevoice
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -13,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -139,6 +142,30 @@ internal fun initialUiState(permissionGranted: Boolean): UiState =
 /** Runtime permission that covers the whole photo reel on this SDK. */
 internal fun mediaImagesPermission(): String =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+
+/**
+ * Content Uri of the most recently ADDED image in MediaStore — the
+ * photo the reel picker shows in its first cell — or null when the
+ * camera roll is empty (or the store cannot be queried). DATE_ADDED
+ * is second-granular, so images added within the same second (an adb
+ * seed push, a camera burst) tie on it; the _ID DESC tiebreak keeps
+ * the later insert first, which is what the picker shows.
+ */
+internal fun latestRollImageUri(context: Context): Uri? =
+    context.contentResolver.query(
+        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media._ID),
+        null, null,
+        "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC",
+    )?.use(::latestImageUriFromCursor)
+
+/** First row of a newest-first image cursor as its content Uri; null
+ * when the cursor is empty (no photos on the roll). */
+internal fun latestImageUriFromCursor(cursor: Cursor): Uri? {
+    if (!cursor.moveToFirst()) return null
+    val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
+    return ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+}
 
 /** Elapsed time as m:ss (e.g. "0:42"). */
 internal fun formatElapsed(ms: Long): String {
@@ -732,6 +759,54 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         }
     }
 
+    // --- latest camera-roll photo -----------------------------------------
+    // One tap attaches the most recent image in MediaStore, no picker.
+    // It flows through the SAME reel-import path as a picker pick: one
+    // more extra attachment (clipId.reel-<index>.jpg), the same haptic
+    // tick and thumbnail refresh.
+    fun attachLatestRollPhoto() {
+        val id = clipId ?: return
+        scope.launch {
+            val uri = withContext(Dispatchers.IO) { latestRollImageUri(appContext) }
+            if (uri == null) {
+                Log.i("MuseVoice", "latestPhotoBlocked: camera roll empty")
+                showBlocked("No photos")
+                return@launch
+            }
+            val added = withContext(Dispatchers.IO) {
+                importReelImage(appContext, uri, nextReelAttachmentFile(appContext, id))
+            }
+            if (added) {
+                reelFiles = reelAttachmentFiles(appContext, id)
+                thumbVersion++
+                Haptics.attachTick(context)
+                Log.i("MuseVoice", "latestPhotoAttached: $uri")
+            } else {
+                Log.i("MuseVoice", "latestPhotoFailed: import of $uri failed")
+            }
+        }
+    }
+    val latestPhotoPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            // Grant answers straight into the attach; the picker never opens.
+            attachLatestRollPhoto()
+        } else {
+            Log.i("MuseVoice", "latestPhotoBlocked: media permission not granted")
+            showBlocked("Photos blocked")
+        }
+    }
+    fun onLatestPhotoTap() {
+        if (!currentRecorderLive) return
+        val granted = ContextCompat.checkSelfPermission(context, mediaImagesPermission()) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            attachLatestRollPhoto()
+        } else {
+            latestPhotoPermissionLauncher.launch(mediaImagesPermission())
+        }
+    }
+
     fun onPhotoTap() {
         val cameraGranted = ContextCompat.checkSelfPermission(
             context, Manifest.permission.CAMERA
@@ -900,6 +975,7 @@ private fun MuseVoiceScreen(activity: MainActivity) {
                     },
                     reelFiles = reelFiles,
                     onReel = { onReelTap() },
+                    onLatestPhoto = { onLatestPhotoTap() },
                     onDeleteReel = { f ->
                         f.delete()
                         clipId?.let { reelFiles = reelAttachmentFiles(appContext, it) }
@@ -944,6 +1020,7 @@ private fun RecordingScreen(
     onAnnotatePrimary: (PrimaryEntry) -> Unit = {},
     reelFiles: List<File> = emptyList(),
     onReel: () -> Unit = {},
+    onLatestPhoto: () -> Unit = {},
     onDeleteReel: (File) -> Unit = {},
     onAnnotateFile: (File) -> Unit = {},
     thumbVersion: Int = 0,
@@ -1062,11 +1139,12 @@ private fun RecordingScreen(
             )
         }
         // Button stack, right side, thumb arc: Photo upper, Screenshot
-        // below it, Reel below that. The Photo button always stays
-        // (another camera photo can always be added); the Screenshot
-        // button hides while the screenshot is attached (only one
-        // rides the note); the Reel button always stays, because reel
-        // picks are extra attachments on top.
+        // below it, Reel below that, Latest-roll photo at the bottom.
+        // The Photo button always stays (another camera photo can
+        // always be added); the Screenshot button hides while the
+        // screenshot is attached (only one rides the note); the Reel
+        // and Latest buttons always stay, because both add extra
+        // attachments on top.
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -1091,6 +1169,12 @@ private fun RecordingScreen(
                 painter = painterResource(R.drawable.ic_btn_reel),
                 description = "Attach photos from reel",
                 onClick = onReel,
+            )
+            Spacer(Modifier.height(14.dp))
+            AttachButton(
+                painter = painterResource(R.drawable.ic_btn_latest),
+                description = "Attach latest photo",
+                onClick = onLatestPhoto,
             )
         }
         if (primaries.isNotEmpty() || reelFiles.isNotEmpty()) {
