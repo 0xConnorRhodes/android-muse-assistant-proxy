@@ -143,9 +143,10 @@ launch_recording
 e2e_screenshot 01-recording
 e2e_assert_status_bar_legible "$E2E_OUT/01-recording.png" "recording"
 e2e_tap_text "Attach latest photo"
+adb_e logcat -c 2>/dev/null || true   # boot spew evicts the app's own lines; keep only what happens after the tap
 want_jpgs="$((pending_before + 1))"
 for i in $(seq 1 20); do [ "$(pending_jpgs)" = "$want_jpgs" ] && break; sleep 1; done
-[ "$(pending_jpgs)" = "$want_jpgs" ] || { dump_logcat; echo "e2e: FAIL - latest photo not attached (pending jpgs=$(pending_jpgs), want $want_jpgs)" >&2; exit 1; }
+[ "$(pending_jpgs)" = "$want_jpgs" ] || { dump_logcat; adb_e shell "dumpsys window windows 2>/dev/null | grep -iE 'musevoice|FocusedWindow'" > "$E2E_OUT/windows.txt" 2>/dev/null || true; e2e_dump > "$E2E_OUT/fail-tree.xml" 2>/dev/null || true; echo "e2e: FAIL - latest photo not attached (pending jpgs=$(pending_jpgs), want $want_jpgs)" >&2; exit 1; }
 cid="$LAST_CLIP"
 [ -n "$cid" ] || { echo "e2e: FAIL - no clip id" >&2; exit 1; }
 pull_pending "$cid.reel-0.jpg" "$E2E_OUT/attached.jpg"
@@ -185,6 +186,7 @@ if [ "$IS_EMU" = "1" ]; then
     sleep 3
     launch_recording
     e2e_tap_text "Attach latest photo"
+    adb_e logcat -c 2>/dev/null || true
     for i in $(seq 1 20); do [ "$(pending_jpgs)" = "1" ] && break; sleep 1; done
     [ "$(pending_jpgs)" = "1" ] || { dump_logcat; echo "e2e: FAIL - unfolded: latest photo not attached (pending jpgs=$(pending_jpgs))" >&2; exit 1; }
     e2e_screenshot 04-unfolded-attached
