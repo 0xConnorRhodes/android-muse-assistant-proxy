@@ -86,20 +86,6 @@ pull_pending() { # REMOTE_NAME LOCAL_PATH — exec-out run-as cat (binary-safe s
     adb_e exec-out run-as "$PKG" cat "files/pending/$1" > "$2"
 }
 
-# The real device's newest roll image is whatever Connor's phone last
-# saved, not our seed — probe it (newest _id row; _id DESC matches the
-# app's DATE_ADDED DESC + _id DESC order) and expect ITS dimensions.
-# The import re-encodes with EXIF orientation baked in, so accept
-# swapped width/height for rotated photos.
-EXPECT_DIMS="640x480"
-if [ "$IS_EMU" != "1" ]; then
-    top_data="$(adb_e shell content query --uri content://media/external/images/media --projection _data --sort "'_id DESC'" 2>/dev/null | head -1 | sed 's/^Row: [0-9]* _data=//' | tr -d '\r')"
-    [ -n "$top_data" ] || { echo "e2e: FAIL - could not read the newest roll image path" >&2; exit 1; }
-    adb_e pull "$top_data" "$E2E_OUT/expected-newest.jpg" >/dev/null
-    EXPECT_DIMS="$(jpg_dims "$E2E_OUT/expected-newest.jpg")"
-    echo "e2e: real device — newest roll image: $top_data (${EXPECT_DIMS})"
-fi
-
 cleanup() {
     # Seeded media-store images: file + index row.
     for f in latest-old.jpg latest-new.jpg; do
@@ -171,6 +157,36 @@ if [ "$IS_EMU" = "1" ]; then
         sleep 2
     done
     [ "$n" = 2 ] || { echo "e2e: FAIL - seeds lost in the post-mount rescan (saw $n)" >&2; exit 1; }
+fi
+
+# Shell's content query sees rows MediaScanner has not PUBLISHED yet
+# (is_pending=1); apps do not. Wait until both seeds are published, or
+# the app would rightly attach a different "newest" than the probe
+# saw. Then the real-device probe below reads the newest APP-VISIBLE
+# image — the same view the app's query gets.
+for i in $(seq 1 30); do
+    pend="0"
+    for f in latest-old.jpg latest-new.jpg; do
+        p="$(adb_e shell content query --uri content://media/external/images/media --projection is_pending --where "\"_display_name='$f'\"" 2>/dev/null | grep -o 'is_pending=[0-9]' | head -1 | cut -d= -f2)"
+        [ "$p" = "1" ] && pend=1
+    done
+    [ "$pend" = "0" ] && break
+    sleep 2
+done
+[ "$pend" = "0" ] || { echo "e2e: FAIL - seeded images never published (is_pending stuck 1)" >&2; exit 1; }
+
+# The real device's newest roll image is whatever Connor's phone last
+# saved, not our seed — probe it (newest _id row; _id DESC matches the
+# app's DATE_ADDED DESC + _id DESC order) and expect ITS dimensions.
+# The import re-encodes with EXIF orientation baked in, so accept
+# swapped width/height for rotated photos.
+EXPECT_DIMS="640x480"
+if [ "$IS_EMU" != "1" ]; then
+    top_data="$(adb_e shell content query --uri content://media/external/images/media --projection _data --sort "'_id DESC'" 2>/dev/null | head -1 | sed 's/^Row: [0-9]* _data=//' | tr -d '\r')"
+    [ -n "$top_data" ] || { echo "e2e: FAIL - could not read the newest roll image path" >&2; exit 1; }
+    adb_e pull "$top_data" "$E2E_OUT/expected-newest.jpg" >/dev/null
+    EXPECT_DIMS="$(jpg_dims "$E2E_OUT/expected-newest.jpg")"
+    echo "e2e: real device — newest app-visible roll image: $top_data (${EXPECT_DIMS})"
 fi
 
 # --- leg 1: one tap attaches the newest roll photo, and it sends -------
