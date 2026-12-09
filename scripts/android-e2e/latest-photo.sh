@@ -67,6 +67,7 @@ launch_recording() {
 
 pending_jpgs() { adb_e shell run-as "$PKG" ls files/pending 2>/dev/null | grep -c '\.jpg$' || true; }
 clip_id_now() { adb_e shell run-as "$PKG" ls files/pending 2>/dev/null | grep '\.ogg$' | head -1 | sed 's/\.ogg$//' | tr -d '\r'; }
+dump_logcat() { adb_e logcat -d > "$E2E_OUT/logcat.txt" 2>/dev/null || true; }
 
 send_and_wait_clear() {
     e2e_tap_text "Recording"
@@ -97,7 +98,7 @@ e2e_screenshot 01-recording
 e2e_assert_status_bar_legible "$E2E_OUT/01-recording.png" "recording"
 e2e_tap_text "Attach latest photo"
 for i in $(seq 1 20); do [ "$(pending_jpgs)" = "1" ] && break; sleep 1; done
-[ "$(pending_jpgs)" = "1" ] || { echo "e2e: FAIL - latest photo not attached (pending jpgs=$(pending_jpgs))" >&2; exit 1; }
+[ "$(pending_jpgs)" = "1" ] || { dump_logcat; echo "e2e: FAIL - latest photo not attached (pending jpgs=$(pending_jpgs))" >&2; exit 1; }
 cid="$(clip_id_now)"
 [ -n "$cid" ] || { echo "e2e: FAIL - no clip id" >&2; exit 1; }
 pull_pending "$cid.reel-0.jpg" "$E2E_OUT/attached.jpg"
@@ -132,7 +133,7 @@ sleep 3
 launch_recording
 e2e_tap_text "Attach latest photo"
 for i in $(seq 1 20); do [ "$(pending_jpgs)" = "1" ] && break; sleep 1; done
-[ "$(pending_jpgs)" = "1" ] || { echo "e2e: FAIL - unfolded: latest photo not attached (pending jpgs=$(pending_jpgs))" >&2; exit 1; }
+[ "$(pending_jpgs)" = "1" ] || { dump_logcat; echo "e2e: FAIL - unfolded: latest photo not attached (pending jpgs=$(pending_jpgs))" >&2; exit 1; }
 e2e_screenshot 04-unfolded-attached
 e2e_assert_status_bar_legible "$E2E_OUT/04-unfolded-attached.png" "unfolded-attached"
 _e2e_posture_reset
