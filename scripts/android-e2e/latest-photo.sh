@@ -22,6 +22,9 @@ IMG_DIR="/tmp/assistant-voice"
 
 command -v ffprobe >/dev/null || { echo "e2e: FAIL - ffprobe not on PATH" >&2; exit 1; }
 
+IS_EMU="$(adb_e shell getprop ro.kernel.qemu | tr -d '\r')"
+[ "$IS_EMU" = "1" ] || echo "e2e: real device — guarded mode (no pending wipe, no prefs rewrite, no wm-size leg)"
+
 pending_jpgs() { adb_e shell run-as "$PKG" ls files/pending 2>/dev/null | grep -c '\.jpg$' || true; }
 ogg_list() { adb_e shell "run-as $PKG ls files/pending 2>/dev/null" | grep '\.ogg$' | sed 's/\.ogg$//' | tr -d '\r' || true; }
 dump_logcat() { adb_e logcat -d > "$E2E_OUT/logcat.txt" 2>/dev/null || true; }
@@ -83,6 +86,20 @@ pull_pending() { # REMOTE_NAME LOCAL_PATH — exec-out run-as cat (binary-safe s
     adb_e exec-out run-as "$PKG" cat "files/pending/$1" > "$2"
 }
 
+# The real device's newest roll image is whatever Connor's phone last
+# saved, not our seed — probe it (newest _id row; _id DESC matches the
+# app's DATE_ADDED DESC + _id DESC order) and expect ITS dimensions.
+# The import re-encodes with EXIF orientation baked in, so accept
+# swapped width/height for rotated photos.
+EXPECT_DIMS="640x480"
+if [ "$IS_EMU" != "1" ]; then
+    top_data="$(adb_e shell content query --uri content://media/external/images/media --projection _data --sort "'_id DESC'" 2>/dev/null | head -1 | sed 's/^Row: [0-9]* _data=//' | tr -d '\r')"
+    [ -n "$top_data" ] || { echo "e2e: FAIL - could not read the newest roll image path" >&2; exit 1; }
+    adb_e pull "$top_data" "$E2E_OUT/expected-newest.jpg" >/dev/null
+    EXPECT_DIMS="$(jpg_dims "$E2E_OUT/expected-newest.jpg")"
+    echo "e2e: real device — newest roll image: $top_data (${EXPECT_DIMS})"
+fi
+
 cleanup() {
     # Seeded media-store images: file + index row.
     for f in latest-old.jpg latest-new.jpg; do
@@ -95,9 +112,6 @@ cleanup() {
     done
 }
 trap cleanup EXIT
-
-IS_EMU="$(adb_e shell getprop ro.kernel.qemu | tr -d '\r')"
-[ "$IS_EMU" = "1" ] || echo "e2e: real device — guarded mode (no pending wipe, no prefs rewrite, no wm-size leg)"
 
 for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS READ_MEDIA_IMAGES; do
     adb_e shell pm grant "$PKG" "android.permission.$perm" >/dev/null 2>&1 || true
@@ -172,10 +186,11 @@ cid="$LAST_CLIP"
 [ -n "$cid" ] || { echo "e2e: FAIL - no clip id" >&2; exit 1; }
 pull_pending "$cid.reel-0.jpg" "$E2E_OUT/attached.jpg"
 dims="$(jpg_dims "$E2E_OUT/attached.jpg")"
-if [ "$dims" != "640x480" ]; then
+dw="${EXPECT_DIMS%x*}"; dh="${EXPECT_DIMS#*x}"
+if [ "$dims" != "$EXPECT_DIMS" ] && [ "$dims" != "${dh}x${dw}" ]; then
     dump_logcat
-    adb_e shell content query --uri content://media/external/images/media --projection _display_name --sort _id DESC 2>/dev/null | head -4 > "$E2E_OUT/mediastore-top.txt" || true
-    echo "e2e: FAIL - attached image is $dims, expected the seeded NEWEST 640x480 (mediastore-top.txt has the store's newest rows)" >&2
+    adb_e shell "content query --uri content://media/external/images/media --projection _display_name --sort '_id DESC'" 2>/dev/null | head -4 > "$E2E_OUT/mediastore-top.txt" || true
+    echo "e2e: FAIL - attached image is $dims, expected the newest roll image $EXPECT_DIMS (mediastore-top.txt has the store's newest rows)" >&2
     exit 1
 fi
 e2e_screenshot 02-attached
@@ -214,4 +229,4 @@ if [ "$IS_EMU" = "1" ]; then
     e2e_assert_status_bar_legible "$E2E_OUT/04-unfolded-attached.png" "unfolded-attached"
     _e2e_posture_reset
 fi
-echo "latest-photo OK: one tap attached the newest roll photo (640x480 seed), it arrived on the receiving side, picker still opens${IS_EMU:+, unfolded layout checked}"
+echo "latest-photo OK: one tap attached the newest roll photo ($EXPECT_DIMS), it arrived on the receiving side, picker still opens${IS_EMU:+, unfolded layout checked}"
