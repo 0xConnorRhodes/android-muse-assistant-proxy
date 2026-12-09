@@ -138,6 +138,27 @@ for i in $(seq 1 15); do
 done
 [ "$n" = 2 ] || { echo "e2e: FAIL - media store never indexed both seeded images (saw $n)" >&2; exit 1; }
 
+# AVD only: fresh boots attach external_primary LATE, and while the
+# volume is unattached APP queries see an empty store (shell's content
+# query bypasses the volume check and still lists the rows — the
+# empty-cursor window this scenario lost to twice). Wait out the
+# post-mount rescan, then re-verify the seeds survived it.
+if [ "$IS_EMU" = "1" ]; then
+    for i in $(seq 1 60); do
+        adb_e logcat -d 2>/dev/null | grep -q "Scanned external_primary due to REASON_MOUNTED" && break
+        sleep 2
+    done
+    for i in $(seq 1 10); do
+        n="$(adb_e shell content query --uri content://media/external/images/media --projection _display_name 2>/dev/null | grep -o 'latest-[a-z]*\.jpg' | sort -u | wc -l)"
+        [ "$n" = 2 ] && break
+        for f in latest-old.jpg latest-new.jpg; do
+            adb_e shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$f" >/dev/null 2>&1 || true
+        done
+        sleep 2
+    done
+    [ "$n" = 2 ] || { echo "e2e: FAIL - seeds lost in the post-mount rescan (saw $n)" >&2; exit 1; }
+fi
+
 # --- leg 1: one tap attaches the newest roll photo, and it sends -------
 launch_recording
 e2e_screenshot 01-recording
