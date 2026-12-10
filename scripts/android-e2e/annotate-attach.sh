@@ -9,7 +9,7 @@
 PKG="${E2E_PKG:?}"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true
-trap 'adb_e shell wm size reset >/dev/null 2>&1; adb_e shell wm density reset >/dev/null 2>&1' EXIT
+trap 'e2e_test_sends_off "$PKG" >/dev/null 2>&1 || true; adb_e shell wm size reset >/dev/null 2>&1; adb_e shell wm density reset >/dev/null 2>&1' EXIT
 adb_e shell pm grant "$PKG" android.permission.RECORD_AUDIO >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1 || true
 adb_e shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
@@ -23,6 +23,10 @@ XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null
 adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg files/pending/*.jpg'" >/dev/null 2>&1 || true
+# The final tap uploads clip + annotated screenshot: the marker makes
+# /wear/voice route it to the syslog chat, never Connor's main chat
+# (off in the EXIT trap).
+e2e_test_sends_on "$PKG"
 adb_e logcat -c >/dev/null 2>&1 || true
 red_fraction() {
   ffmpeg -v error -i "$1" -f rawvideo -pix_fmt rgb24 - 2>/dev/null | python3 -c '

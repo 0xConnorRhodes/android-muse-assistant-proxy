@@ -38,6 +38,10 @@ XML
 }
 seed_asked
 adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*'" >/dev/null 2>&1 || true
+# This run's upload is an e2e test: the marker makes /wear/voice route
+# it to the syslog chat, never Connor's main chat. Off in the EXIT trap.
+e2e_test_sends_on "$PKG"
+trap 'e2e_test_sends_off "$PKG"' EXIT
 adb_e logcat -c >/dev/null 2>&1 || true
 
 enable_a11y() {

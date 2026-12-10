@@ -33,6 +33,10 @@ cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
 XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null 2>&1 || true
+# This run's send-ending cycles upload real clips: the marker makes
+# /wear/voice route them to the syslog chat, never Connor's main chat.
+# Off again in cleanup_http (EXIT).
+e2e_test_sends_on "$PKG"
 
 launch_muse() { # TAG — launch to the recording screen
     adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
@@ -130,7 +134,10 @@ open(path, "w").write(html)
 PYEOF
 python3 -m http.server "$FIXPORT" --bind 127.0.0.1 --directory "$FIXDIR" >/dev/null 2>&1 &
 HTTP_PID=$!
-cleanup_http() { kill "$HTTP_PID" 2>/dev/null || true; rm -rf "$FIXDIR"; }
+cleanup_http() {
+    e2e_test_sends_off "$PKG"
+    kill "$HTTP_PID" 2>/dev/null || true; rm -rf "$FIXDIR"
+}
 trap cleanup_http EXIT
 for i in $(seq 1 10); do curl -sf "http://127.0.0.1:$FIXPORT/focus_tone.html" >/dev/null && break; sleep 0.5; done
 curl -sf "http://127.0.0.1:$FIXPORT/focus_tone.html" >/dev/null || {

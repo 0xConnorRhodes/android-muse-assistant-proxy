@@ -29,6 +29,15 @@ import java.util.concurrent.TimeUnit
  * the recorded_at_ms form field; the server delivers clips in that
  * order, so a retry keeps the clip's original place in the sequence.
  *
+ * E2E test marker: while the file files/e2e_test_mode exists (fresh,
+ * see E2E_MARKER_TTL_MS), uploads carry e2e_test=true. The server
+ * routes marked clips to the syslog side chat — never Connor's main
+ * chat — and prefixes the delivered text with "E2E test:". Only the
+ * e2e scenarios create that file (scripts/android-e2e/lib.sh
+ * e2e_test_sends_on/off), so a real recording is never marked. The
+ * TTL exists so a scenario killed before its cleanup cannot mark
+ * real recordings hours later: a stale marker is ignored.
+ *
  * Result policy: 2xx deletes the clip AND its attachment (done). 4xx
  * is permanent (bad token, oversized upload): fail without retrying.
  * 5xx and network errors retry with backoff, capped at [MAX_ATTEMPTS];
@@ -87,8 +96,11 @@ class UploadWorker(context: Context, params: WorkerParameters) :
         // Read the stamp fresh on every attempt: it is the value
         // written once at record time, so a retry sends it verbatim.
         val recordedAtMs = ClipStore.recordedAtMs(context, clipId)
+        val e2eTest = isE2eMarkerActive(
+            File(context.filesDir, E2E_MARKER_FILE), System.currentTimeMillis()
+        )
         conn.outputStream.use { out ->
-            out.write(buildMultipartBody(boundary, clipId, file, images, recordedAtMs))
+            out.write(buildMultipartBody(boundary, clipId, file, images, recordedAtMs, e2eTest))
         }
         return conn.responseCode
     }
@@ -96,6 +108,22 @@ class UploadWorker(context: Context, params: WorkerParameters) :
     companion object {
         const val KEY_CLIP_ID = "clip_id"
         const val TAG = "muse-voice-upload"
+
+        /** Marker file (in filesDir) that turns uploads into marked e2e
+         * test sends; created/removed only by the e2e scenarios. */
+        const val E2E_MARKER_FILE = "e2e_test_mode"
+
+        /** A marker older than this is ignored, so a scenario killed
+         * before its cleanup can never mark a real recording. */
+        const val E2E_MARKER_TTL_MS = 6 * 60 * 60 * 1000L
+
+        /** True when the marker file exists and is fresh. Pure function
+         * over (file, now) so tests can pin it without Android. */
+        internal fun isE2eMarkerActive(marker: File, nowMs: Long): Boolean {
+            if (!marker.isFile) return false
+            val ageMs = nowMs - marker.lastModified()
+            return ageMs in 0..E2E_MARKER_TTL_MS
+        }
 
         /** Total attempts (first try + retries) before giving up. */
         const val MAX_ATTEMPTS = 6
@@ -127,15 +155,17 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             audio: File,
             image: File?,
             recordedAtMs: Long? = null,
+            e2eTest: Boolean = false,
         ): ByteArray = buildMultipartBody(
-            boundary, clipId, audio, listOfNotNull(image), recordedAtMs,
+            boundary, clipId, audio, listOfNotNull(image), recordedAtMs, e2eTest,
         )
 
         /**
          * Multi-image body: the first image rides the legacy "image"
          * part (the original server contract), every further image
          * rides its own "images" part, in list order (primary first,
-         * then reel picks in pick order).
+         * then reel picks in pick order). e2eTest adds the e2e_test
+         * marker field; unmarked bodies keep the historic wire format.
          */
         internal fun buildMultipartBody(
             boundary: String,
@@ -143,6 +173,7 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             audio: File,
             images: List<File>,
             recordedAtMs: Long? = null,
+            e2eTest: Boolean = false,
         ): ByteArray {
             val out = java.io.ByteArrayOutputStream()
             fun line(s: String) = out.write("$s\r\n".toByteArray(Charsets.UTF_8))
@@ -154,6 +185,12 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             line("Content-Disposition: form-data; name=\"source\"")
             line("")
             line("phone")
+            if (e2eTest) {
+                line("--$boundary")
+                line("Content-Disposition: form-data; name=\"e2e_test\"")
+                line("")
+                line("true")
+            }
             if (recordedAtMs != null) {
                 line("--$boundary")
                 line("Content-Disposition: form-data; name=\"recorded_at_ms\"")

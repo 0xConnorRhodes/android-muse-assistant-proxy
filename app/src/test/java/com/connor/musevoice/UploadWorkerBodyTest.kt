@@ -45,6 +45,56 @@ class UploadWorkerBodyTest {
     }
 
     @Test
+    fun e2eMarkerAddsTheTestField() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody(
+                "musevoice-boundary", "clip-e2e", audio, null, e2eTest = true,
+            ),
+            Charsets.UTF_8,
+        )
+        assertEquals(listOf("true"), partValues(body, "e2e_test"))
+        // Everything else unchanged.
+        assertEquals(listOf("phone"), partValues(body, "source"))
+        assertEquals(listOf("AUDIO"), partValues(body, "file"))
+        audio.delete()
+    }
+
+    @Test
+    fun unmarkedBodyOmitsTheTestField() {
+        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-x", audio, null),
+            Charsets.UTF_8,
+        )
+        assertFalse("e2e_test" in body)
+        audio.delete()
+    }
+
+    @Test
+    fun e2eMarkerIsActiveOnlyWhileFresh() {
+        val marker = File.createTempFile("e2e_test_mode", "")
+        val now = System.currentTimeMillis()
+        marker.setLastModified(now)
+        assertTrue(UploadWorker.isE2eMarkerActive(marker, now))
+        // Just inside the TTL.
+        assertTrue(UploadWorker.isE2eMarkerActive(marker, now + UploadWorker.E2E_MARKER_TTL_MS))
+        // A minute past it: inert.
+        assertFalse(
+            UploadWorker.isE2eMarkerActive(marker, now + UploadWorker.E2E_MARKER_TTL_MS + 60_000)
+        )
+        // Clock skew (marker stamped "in the future") is inert, not active.
+        assertFalse(UploadWorker.isE2eMarkerActive(marker, now - 1_000))
+        marker.delete()
+    }
+
+    @Test
+    fun missingMarkerFileIsInactive() {
+        val missing = File("/nonexistent/e2e_test_mode-${System.nanoTime()}")
+        assertFalse(UploadWorker.isE2eMarkerActive(missing, System.currentTimeMillis()))
+    }
+
+    @Test
     fun recordedAtStampRidesTheBodyVerbatim() {
         val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
         val stamp = 1_764_000_000_123L
