@@ -2,6 +2,43 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Default assistant survives app updates: regression checked, e2e guard added
+<2026-12-10 Thu>
+
+Connor reported on 2026-12-08 that installing an update broke
+the power-button launch: Muse Voice stayed installed but the
+long-press stopped working until he re-picked Muse Voice as
+the default assistant in Settings. The investigation found no
+app defect. The assistant declarations (the
+VoiceInteractionService, its session and recognition services,
+supportsAssist) are unchanged since the first assistant
+version, the app contains no code that disables components or
+touches the assistant role, and updates install with the same
+signing and a rising version code.
+
+The new assist-survives-update e2e scenario proves the current
+build end to end on the Pixel 8a: with Muse Voice as the
+default assistant (ASSISTANT role holder, secure
+voice_interaction_service and assistant settings, the
+voiceinteraction service component), the assist invocation
+launches the recording flow, an update is installed over it,
+and afterwards every piece of that state is unchanged and the
+assist invocation still launches the recording flow, with no
+Settings detour. The same result held for the exact App
+Manager install (shell pm install -r -d from /data/local/tmp
+staging) and for an update installed while the app was in the
+foreground recording. The scenario now stands as the
+regression guard for this symptom.
+
+Two harness bugs in the scenario's first draft are fixed: it
+read the role holders with an invalid command (cmd role
+holders; the device answers "Unknown command: holders", so
+the role was never verified), and it force-stopped the app
+right before invoking assist, which puts the package in the
+stopped state the system will not bind a
+VoiceInteractionService from, so the baseline failed before
+any update was installed.
+
 * SMS send confirmations show the contact name with the number (v26)
 <2026-12-04 Fri>
 
