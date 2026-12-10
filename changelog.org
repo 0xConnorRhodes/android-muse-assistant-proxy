@@ -38,6 +38,27 @@ right before invoking assist, which puts the package in the
 stopped state the system will not bind a
 VoiceInteractionService from, so the baseline failed before
 any update was installed.
+* One tap attaches the newest camera roll photo
+<2026-12-09 Wed>
+
+The recording screen's button stack gains a fourth button under the
+reel picker: "Attach latest photo". One tap imports the most recently
+added image in MediaStore — the photo the picker shows in its first
+cell — with no picker in between. It flows through the same
+reel-attachment path as a picker pick: one more extra attachment on
+the note, same thumbnail bar, same haptic tick, uploaded with the
+clip. An empty roll shows the "No photos" blocked pill. Without the
+media permission it asks once and attaches straight away on grant
+(the picker never opens); a denial shows "Photos blocked". The reel
+picker button is unchanged. MediaStore's DATE_ADDED is
+second-granular, so images added within the same second tie on it
+and the _ID DESC tiebreak decides — the newest insert wins, which is
+what the picker grid shows. Verified by the LatestRollImageTest unit
+tests and the new latest-photo e2e scenario (one tap, exactly the
+seeded newest photo attached and delivered, picker still opens,
+unfolded layout checked), and exercised on the Pixel 8a: one tap
+attached the true newest roll photo, the note sent, and the photo
+landed on the receiving side.
 
 * SMS send confirmations show the contact name with the number (v26)
 <2026-12-04 Fri>
