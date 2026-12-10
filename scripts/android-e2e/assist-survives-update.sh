@@ -18,6 +18,20 @@
 #      voice interaction service in dumpsys) AND that the assist
 #      invocation still launches the recording flow, with no
 #      Settings detour.
+#
+# Harness rules learned the hard way (2026-12-10, sess-f658c16239d4):
+#   - The role verb is `cmd role get-role-holders`. The WIP version
+#     used `cmd role holders`, which the device answers with
+#     "Unknown command: holders", so the ASSISTANT role holder was
+#     never actually verified and the post-update role assertion
+#     could never pass.
+#   - Never `am force-stop` the package after it becomes the
+#     assistant and before invoking assist: force-stop puts the
+#     package in the stopped state and the system will not bind /
+#     start a stopped app's VoiceInteractionService, so the
+#     baseline invocation failed before any update was installed.
+#     The working scenarios (assist-entry, screenshot-attach) never
+#     force-stop between granting the role and firing the trigger.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
@@ -38,7 +52,7 @@ XML
 
 make_default_assistant() {
     adb_e shell cmd role add-role-holder android.app.role.ASSISTANT "$PKG" >/dev/null 2>&1 || true
-    if adb_e shell cmd role holders android.app.role.ASSISTANT 2>/dev/null | grep -q "$PKG"; then
+    if adb_e shell cmd role get-role-holders android.app.role.ASSISTANT 2>/dev/null | grep -q "$PKG"; then
         return 0
     fi
     adb_e shell settings put secure voice_interaction_service "$PKG/.MuseVoiceInteractionService" >/dev/null
@@ -48,7 +62,7 @@ make_default_assistant() {
 
 assistant_state() { # prefix
     local p="$1"
-    adb_e shell cmd role holders android.app.role.ASSISTANT > "$E2E_OUT/$p-role.txt" 2>&1 || true
+    adb_e shell cmd role get-role-holders android.app.role.ASSISTANT > "$E2E_OUT/$p-role.txt" 2>&1 || true
     adb_e shell settings get secure voice_interaction_service > "$E2E_OUT/$p-vis-setting.txt" 2>&1 || true
     adb_e shell settings get secure assistant > "$E2E_OUT/$p-assistant-setting.txt" 2>&1 || true
     adb_e shell dumpsys voiceinteraction > "$E2E_OUT/$p-voiceinteraction.txt" 2>&1 || true
@@ -59,7 +73,12 @@ assistant_state() { # prefix
 }
 
 assist_launches() { # label
-    adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+    # No force-stop here: see the harness rules in the header. Wake
+    # the device and go HOME so the assist trigger has a live,
+    # unlocked session to show over.
+    adb_e shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+    adb_e shell wm dismiss-keyguard >/dev/null 2>&1 || true
+    adb_e shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
     sleep 1
     adb_e shell logcat -c >/dev/null 2>&1 || true
     adb_e shell input keyevent --longpress KEYCODE_ASSIST >/dev/null 2>&1 || true
@@ -72,10 +91,23 @@ assist_launches() { # label
 }
 
 cleanup_recording() {
+    # Back discards the clip (nothing is sent). No force-stop: the
+    # package must stay out of the stopped state for the next
+    # assist invocation.
     adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
     sleep 2
-    adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
     adb_e shell "run-as $PKG sh -c 'rm -f files/pending/*.ogg'" >/dev/null 2>&1 || true
+}
+
+wait_vis_ready() { # seconds budget; VIS component present in dumpsys
+    local i
+    for i in $(seq 1 "$1"); do
+        if adb_e shell dumpsys voiceinteraction 2>/dev/null | grep -q "mComponent=$PKG/"; then
+            return 0
+        fi
+        sleep 1
+    done
+    return 1
 }
 
 # ---------------------------------------------------------------- setup
@@ -86,10 +118,19 @@ seed_prefs
 
 make_default_assistant || { note "FAIL: could not make the app the default assistant (pre-update)"; exit 1; }
 sleep 2
+# Explicitly launch the app once after the setup force-stop, so the
+# package is out of the stopped state and the system can bind the
+# VoiceInteractionService; Back discards the recording it starts.
+adb_e shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 || true
+sleep 2
+adb_e shell input keyevent KEYCODE_BACK >/dev/null 2>&1 || true
+sleep 1
 assistant_state before
 
 assist_launches pre || {
     note "FAIL: assist invocation did not launch the recording flow BEFORE the update"
+    adb_e shell dumpsys voiceinteraction > "$E2E_OUT/before-failed-voiceinteraction.txt" 2>&1 || true
+    adb_e shell logcat -d -t 300 > "$E2E_OUT/before-failed-logcat.txt" 2>&1 || true
     e2e_screenshot 98-assist-before-failed
     exit 1
 }
@@ -100,7 +141,7 @@ cleanup_recording
 # A package update, exactly the replace install the phone performs.
 adb_e install -r "$APK" >/dev/null || { note "FAIL: adb install -r (update) failed"; exit 1; }
 note "update installed (adb install -r)"
-sleep 2
+wait_vis_ready 30 || note "post-update: VIS component not seen in dumpsys within 30s"
 seed_prefs
 assistant_state after
 
