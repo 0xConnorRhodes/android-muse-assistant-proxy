@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* E2e test sends are marked and routed to the syslog chat, never Connor's main chat
+* E2e test sends are marked and routed to the syslog chat, never Connor's main chat (v44)
 <2026-12-10 Thu>
 
 A test of the sending capability is not a message for Connor. On
