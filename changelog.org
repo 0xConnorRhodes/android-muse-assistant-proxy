@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Default assistant survives app updates: regression checked, e2e guard added
+* Default assistant survives app updates: regression checked, e2e guard added (v47)
 <2026-12-10 Thu>
 
 Connor reported on 2026-12-08 that installing an update broke
