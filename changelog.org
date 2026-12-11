@@ -38,6 +38,26 @@ right before invoking assist, which puts the package in the
 stopped state the system will not bind a
 VoiceInteractionService from, so the baseline failed before
 any update was installed.
+
+* E2e test sends are marked and routed to the syslog chat, never Connor's main chat (v44)
+<2026-12-10 Thu>
+
+A test of the sending capability is not a message for Connor. On
+2026-12-10 the review-packet e2e runs cycled real voice notes with
+photo attachments through his main chat all morning, unlabeled. The
+fix is at the source: while the marker file =files/e2e_test_mode=
+exists (fresh; a marker older than 6h is ignored so a scenario killed
+before its cleanup can never mark a real recording), UploadWorker adds
+=e2e_test=true= to the /wear/voice multipart body. Only the e2e
+scenarios create that marker (new =e2e_test_sends_on= /
+=e2e_test_sends_off= helpers in =scripts/android-e2e/lib.sh=, wired
+into every scenario that uploads a clip: tap-stops-sends, reel-attach,
+latest-photo, multi-photo, screenshot-plus-photo, screenshot-auto-
+editor, annotate-attach, focus-pauses, two-finger-pause). The server
+side (the API server app wear_voice.py) delivers marked clips
+to the syslog side chat with an "E2E test:" prefix; unmarked uploads
+keep the exact historic wire format. Pinned by UploadWorkerBodyTest.
+
 * One tap attaches the newest camera roll photo
 <2026-12-09 Wed>
 

@@ -30,6 +30,10 @@ XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/e2e_seed_prefs.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/e2e_seed_prefs.xml shared_prefs/muse_voice.xml" >/dev/null
 adb_e shell "run-as $PKG rm -rf files/pending" >/dev/null 2>&1 || true
+# This run's upload is an e2e test: the marker makes /wear/voice route
+# it to the syslog chat, never Connor's main chat. Off in the EXIT trap.
+e2e_test_sends_on "$PKG"
+trap 'e2e_test_sends_off "$PKG"' EXIT
 sleep 1
 
 launch_recording() {

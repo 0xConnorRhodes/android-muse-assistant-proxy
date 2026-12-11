@@ -87,6 +87,9 @@ pull_pending() { # REMOTE_NAME LOCAL_PATH — exec-out run-as cat (binary-safe s
 }
 
 cleanup() {
+    # The e2e marker: a crashed run must not leave Connor's real
+    # recordings marked (the app also ignores markers older than 6h).
+    e2e_test_sends_off "$PKG"
     # Seeded media-store images: file + index row.
     for f in latest-old.jpg latest-new.jpg; do
         adb_e shell rm -f "/sdcard/Pictures/$f" >/dev/null 2>&1 || true
@@ -105,6 +108,12 @@ for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS READ_MEDIA_IMAGES; do
     adb_e shell pm grant "$PKG" "android.permission.$perm" >/dev/null 2>&1 || true
 done
 adb_e shell am force-stop "$PKG" >/dev/null 2>&1 || true
+
+# This run's send legs upload real clips (its own seeds): the marker
+# makes /wear/voice route them to the syslog chat, never Connor's main
+# chat. Works in guarded device mode too — it is one marker file, not
+# a prefs rewrite. Off again in the EXIT cleanup above.
+e2e_test_sends_on "$PKG"
 
 if [ "$IS_EMU" = "1" ]; then
     cat > "$E2E_OUT/seed_prefs.xml" <<'XML'
