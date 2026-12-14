@@ -32,7 +32,7 @@ COUCH_PASS_FILE="${MUSE_PROXY_E2E_COUCH_PASS_FILE:-/tmp/couch-pass}"
 [ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
 LAUNCHER_PKG="com.connor.muse_launcher"
 FORGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
-LAUNCHER_APP_DIR="$FORGE_DIR/apps/android/muse_launcher"
+LAUNCHER_APP_DIR="${LAUNCHER_APP_DIR:-$HOME/code/android-muse-launcher}"
 note() { echo "scenario: $*" >&2; }
 
 # ---------------------------------------------------------------- setup
