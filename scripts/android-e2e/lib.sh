@@ -1034,8 +1034,9 @@ e2e_shizuku_server_start() {
 # Install + start in one go, for scenarios that need no grant in between.
 e2e_shizuku_start() { e2e_shizuku_install && e2e_shizuku_server_start; }
 
-# ---- foldable posture primitives (file_manager 05-open-external originals,
-# promoted here so a second posture-aware scenario doesn't copy them) ----
+# ---- foldable posture primitives (the android-file-manager repo's
+# 05-open-external originals, promoted here so a second posture-aware
+# scenario doesn't copy them) ----
 
 e2e_is_fold_avd() { # true when the AVD exposes >= 2 displays (fold profile)
     local n
