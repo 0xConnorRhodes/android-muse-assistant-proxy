@@ -1,13 +1,40 @@
-*.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-**/build/
+# Build outputs
+build/
 app/build/
-# Version lives in a gitignored file bumped by scripts/bin/android-release.
+.gradle/
+.kotlin/
+captures/
+
+# Version (bumped per release by the release tooling; gitignored so release
+# bumps don't dirty the tree)
 version.properties
-/captures
+
+# Machine-local config (never committed)
+local.properties
+
+# Secrets and signing material (audited by the push gate)
+signing/
+*.jks
+*.keystore
+*.apk
+
+# Learnings about this app live in the estate home repo, never here.
+/learnings/
+
+# Local env files (audited by the push gate)
+.env
+.env.*
+
+# IDE
+.idea/
+*.iml
+*.iws
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Native build leftovers
 .externalNativeBuild
 .cxx
