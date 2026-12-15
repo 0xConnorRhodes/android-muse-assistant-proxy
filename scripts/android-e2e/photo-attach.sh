@@ -10,7 +10,7 @@
 # Back in the viewfinder returns WITHOUT a
 # photo and WITHOUT cancelling the recording; Back on the recording
 # discards the clip AND the attachment (pending dir ends empty).
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

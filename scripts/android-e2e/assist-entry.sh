@@ -14,7 +14,7 @@
 #
 # Also asserts the manifest facts the default-apps picker enumerates:
 # the VoiceInteractionService with its intent-filter, and supportsAssist.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

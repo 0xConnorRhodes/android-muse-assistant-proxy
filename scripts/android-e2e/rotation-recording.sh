@@ -21,7 +21,7 @@
 #
 # Run on the fold AVD for the fold/unfold leg:
 #   scripts/bin/android-e2e muse_assistant_proxy rotation-recording --device-class fold
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

@@ -8,7 +8,7 @@
 # recording or casting" consent (dropdown + Start) must never appear,
 # and no CaptureService may exist in the package. The Photo/Screenshot
 # buttons must be there when the recording screen lands.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

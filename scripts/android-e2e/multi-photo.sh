@@ -9,7 +9,7 @@
 # real stop-and-send delivers exactly the surviving photo: the
 # receiving side holds one image for the clip and its bytes are the
 # surviving photo's bytes.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 IMG_DIR="/tmp/assistant-voice"

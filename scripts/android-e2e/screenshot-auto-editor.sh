@@ -9,7 +9,7 @@
 # Runs folded, then unfolded via wm override (annotate-attach pattern).
 # Capture source is the accessibility fallback: direct launch, so no
 # session-start screenshot exists; Settings is the page underneath.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 A11Y_SVC="$PKG/.MuseScreenshotAccessibilityService"

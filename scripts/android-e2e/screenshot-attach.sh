@@ -24,7 +24,7 @@
 # MediaProjection is gone: any consent text ("A single app",
 # "Entire screen", "Start recording") anywhere in this scenario is a
 # failure.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 A11Y_SVC="$PKG/.MuseScreenshotAccessibilityService"

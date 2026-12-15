@@ -32,7 +32,7 @@
 #     baseline invocation failed before any update was installed.
 #     The working scenarios (assist-entry, screenshot-attach) never
 #     force-stop between granting the role and firing the trigger.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 APK="${E2E_APK:?}"

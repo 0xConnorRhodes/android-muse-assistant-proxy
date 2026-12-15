@@ -8,7 +8,7 @@
 # pending dir on the phone clears (server accepted the upload).
 # Leg 1: pick two, send, both arrive. Leg 2: pick two, X removes one,
 # send, only the other arrives.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 IMG_DIR="/tmp/assistant-voice"

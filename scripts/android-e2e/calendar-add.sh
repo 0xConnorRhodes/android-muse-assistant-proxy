@@ -26,7 +26,7 @@
 # Needs on the build host:
 #   MUSE_PROXY_E2E_COUCH_PASS_FILE  file with the results database password
 #   (default /tmp/couch-pass; also used for doc cleanup).
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 COUCH="${MUSE_PROXY_E2E_COUCH_URL:-https://db.example.com}/${MUSE_PROXY_E2E_COUCH_DB:-assistant-results}"

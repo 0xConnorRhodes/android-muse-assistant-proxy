@@ -12,7 +12,7 @@
 # (2xx), and the AVD mic records silence whose transcript is empty —
 # the endpoint answers 200 with status=empty and nothing reaches the
 # Muse chat (same pattern as the wear_voice e2e).
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

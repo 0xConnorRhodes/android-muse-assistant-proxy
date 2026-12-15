@@ -4,7 +4,7 @@
 # and the pending dir stays empty (no delayed upload), proven over a
 # 15s watch window. The tap-to-send path is covered by
 # tap-stops-sends.sh; this is its counterpart.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

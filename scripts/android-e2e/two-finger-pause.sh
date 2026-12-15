@@ -6,7 +6,7 @@
 # value, waveform back), and a one-finger tap while paused still
 # stops and sends.
 #
-# Two-finger input is injected with the movie_player MT.java injector
+# Two-finger input is injected with the vendored MT.java injector
 # (app_process multi-pointer injection; the emulator's touch devices
 # cannot deliver two pointers to one display), the podcasts 98
 # pattern. Background color is read from a screenshot patch at
@@ -19,7 +19,7 @@
 # accepted the pause. The final send is proven against the real
 # /wear/voice endpoint exactly as tap-stops-sends proves it (the
 # worker deletes the pending clip only on server accept).
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 MT_SH="CLASSPATH=/data/local/tmp/mtinject.dex app_process /system/bin MT"
@@ -50,7 +50,7 @@ build_mt() {
     w=$(mktemp -d)
     jar="$ANDROID_HOME/platforms/android-35/android.jar"
     d8=$(ls "$ANDROID_HOME"/build-tools/*/d8 | sort -V | tail -1)
-    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/../movie_player/MT.java" || return 1
+    javac --release 11 -cp "$jar" -d "$w" "$(dirname "${BASH_SOURCE[0]}")/mt/MT.java" || return 1
     "$d8" --lib "$jar" --release "$w"/MT.class --output "$w" || return 1
     adb_e push "$w/classes.dex" /data/local/tmp/mtinject.dex >/dev/null || return 1
 }

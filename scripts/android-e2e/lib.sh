@@ -4,7 +4,7 @@
 # The android-e2e harness sets ANDROID_SERIAL and E2E_OUT before running a
 # scenario; source this file from your scenario to get the helpers:
 #
-#   . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+#   . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 #
 # Deterministic checks only — the dump (uiautomator XML) owns "is X on
 # screen"; screenshots + the optional --vision pass own "does it look right".

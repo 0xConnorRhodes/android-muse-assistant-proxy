@@ -15,7 +15,7 @@
 # clips THIS run created for cleanup (never Connor's own), skips the
 # unfolded leg (wm size overrides must not stick to Connor's phone),
 # and removes its seed images from the media store at the end.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 IMG_DIR="/tmp/assistant-voice"

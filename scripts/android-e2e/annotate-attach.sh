@@ -5,7 +5,7 @@
 # alive, thumbnail shows annotated version, tapping again reopens on
 # the annotated image, and the file the send path uploads contains the
 # pen color. Run in folded posture, then unfolded via wm override.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 PKG="${E2E_PKG:?}"
 adb_e shell wm size reset >/dev/null 2>&1 || true
 adb_e shell wm density reset >/dev/null 2>&1 || true

@@ -15,7 +15,7 @@
 # a real stop-and-send: the pending dir clears only on server accept
 # against the real /wear/voice endpoint, and both images land on the
 # receiving side under the clip id.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 A11Y_SVC="$PKG/.MuseScreenshotAccessibilityService"

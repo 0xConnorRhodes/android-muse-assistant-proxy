@@ -15,7 +15,7 @@
 #
 # On a fold AVD the whole thing runs unfolded AND then folded (the
 # amendment wants both postures). On a phone AVD it runs once.
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 

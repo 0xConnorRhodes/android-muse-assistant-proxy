@@ -9,7 +9,7 @@
 #
 # MUST run on a fold AVD (a plain AVD has no posture sensor):
 #   scripts/bin/android-e2e muse_voice fold-posture --device-class fold
-. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 PKG="${E2E_PKG:?}"
 
