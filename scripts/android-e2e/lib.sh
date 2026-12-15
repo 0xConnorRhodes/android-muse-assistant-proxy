@@ -432,9 +432,56 @@ e2e_launch() { # component (pkg/.Activity) or bare package
 # mark anything.
 e2e_test_sends_on() { # PKG
     adb_e shell "run-as $1 touch files/e2e_test_mode" >/dev/null 2>&1 || true
+    # A marked clip still needs somewhere to go: configure the voice
+    # server from the environment when the token file is provided.
+    e2e_configure_voice_server "$1" || true
 }
 e2e_test_sends_off() { # PKG
     adb_e shell "run-as $1 rm -f files/e2e_test_mode" >/dev/null 2>&1 || true
+}
+
+# --- server settings (muse_assistant_proxy) --------------------------------
+# Nothing about the servers is baked into the build: the app reads its
+# voice server and results database from on-device settings (the
+# Settings screen, stored by ServerSettings). Scenarios configure them
+# through the debug build's SettingsTestReceiver, addressed by
+# explicit component because an action-only broadcast is not delivered
+# to a stopped package. Values come from the environment, so no
+# address or credential lives in this repo:
+#   MUSE_PROXY_E2E_VOICE_URL        voice server base URL
+#                                   (default https://api.example.com)
+#   MUSE_PROXY_E2E_VOICE_TOKEN_FILE file holding the upload token;
+#                                   voice configuration is skipped
+#                                   when unset
+#   MUSE_PROXY_E2E_COUCH_URL        results database base URL
+#                                   (default https://db.example.com)
+#   MUSE_PROXY_E2E_COUCH_DB         results database name
+#                                   (default assistant-results)
+#   MUSE_PROXY_E2E_COUCH_USER       results database user (default user)
+#   MUSE_PROXY_E2E_COUCH_PASS_FILE  file holding the database password
+#                                   (default /tmp/couch-pass); results
+#                                   configuration is skipped when the
+#                                   file is absent
+e2e_configure_voice_server() { # PKG
+    local token_file="${MUSE_PROXY_E2E_VOICE_TOKEN_FILE:-}"
+    [ -n "$token_file" ] && [ -f "$token_file" ] || return 0
+    adb_e shell am broadcast \
+        -n "$1/com.connor.musevoice.SettingsTestReceiver" \
+        -a com.connor.musevoice.SETTINGS_TEST \
+        --es voice_url "${MUSE_PROXY_E2E_VOICE_URL:-https://api.example.com}" \
+        --es voice_token "$(cat "$token_file")" >/dev/null
+}
+
+e2e_configure_results_db() { # PKG
+    local pass_file="${MUSE_PROXY_E2E_COUCH_PASS_FILE:-/tmp/couch-pass}"
+    [ -f "$pass_file" ] || return 0
+    adb_e shell am broadcast \
+        -n "$1/com.connor.musevoice.SettingsTestReceiver" \
+        -a com.connor.musevoice.SETTINGS_TEST \
+        --es couch_url "${MUSE_PROXY_E2E_COUCH_URL:-https://db.example.com}" \
+        --es couch_db "${MUSE_PROXY_E2E_COUCH_DB:-assistant-results}" \
+        --es couch_user "${MUSE_PROXY_E2E_COUCH_USER:-user}" \
+        --es couch_password "$(cat "$pass_file")" >/dev/null
 }
 
 # Folded foldables: plain screencap grabs a stale display-0 buffer — capture

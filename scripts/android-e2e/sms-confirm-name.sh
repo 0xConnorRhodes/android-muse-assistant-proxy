@@ -11,12 +11,13 @@
 # review screen so nothing sends.
 #
 # Needs on the build host:
-#   MUSE_PROXY_E2E_COUCH_PASS_FILE  file with the CouchDB admin password
+#   MUSE_PROXY_E2E_COUCH_PASS_FILE  file with the results database password
 #   (default /tmp/couch-pass).
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 
 PKG="${E2E_PKG:?}"
-COUCH="https://db.example.com/assistant-results"
+COUCH="${MUSE_PROXY_E2E_COUCH_URL:-https://db.example.com}/${MUSE_PROXY_E2E_COUCH_DB:-assistant-results}"
+COUCH_USER="${MUSE_PROXY_E2E_COUCH_USER:-user}"
 COUCH_PASS_FILE="${MUSE_PROXY_E2E_COUCH_PASS_FILE:-/tmp/couch-pass}"
 [ -f "$COUCH_PASS_FILE" ] || { echo "missing couch pass file $COUCH_PASS_FILE"; exit 1; }
 note() { echo "scenario: $*" >&2; }
@@ -47,6 +48,10 @@ XML
 adb_e push "$E2E_OUT/seed_prefs.xml" /data/local/tmp/muse_voice.xml >/dev/null
 adb_e shell "run-as $PKG mkdir -p shared_prefs && run-as $PKG cp /data/local/tmp/muse_voice.xml shared_prefs/muse_voice.xml" >/dev/null
 
+# Point the app at the same results database this scenario reads:
+# nothing is baked into the build any more (see lib.sh).
+e2e_configure_results_db "$PKG"
+
 # ------------------------------------------------------- seed the contact
 # A device-local raw contact whose only phone is the target number.
 adb_e shell content insert --uri content://com.android.contacts/raw_contacts \
@@ -74,7 +79,7 @@ fire() { # cmd-json
 assert_doc() { # command-id expected-status [timeout-s]
     local id="$1" want="$2" timeout="${3:-90}" i=0 out
     while :; do
-        out=$(curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" "$COUCH/sms%3A$id" 2>/dev/null)
+        out=$(curl -s -u "$COUCH_USER:$(cat "$COUCH_PASS_FILE")" "$COUCH/sms%3A$id" 2>/dev/null)
         if DOC_JSON="$out" python3 - "$want" <<'PY'
 import json, os, sys
 try:
@@ -95,7 +100,7 @@ PY
 }
 
 delete_doc() { # command-id
-    curl -s -u "connor:$(cat "$COUCH_PASS_FILE")" -X DELETE \
+    curl -s -u "$COUCH_USER:$(cat "$COUCH_PASS_FILE")" -X DELETE \
         "$COUCH/sms%3A$1" >/dev/null 2>&1 || true
 }
 

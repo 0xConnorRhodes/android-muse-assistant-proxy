@@ -7,17 +7,12 @@ plugins {
 }
 
 // Version is read from version.properties (gitignored, seeded and bumped
-// by scripts/bin/android-release) so release bumps don't dirty the tracked
-// build.gradle.kts. See configs/agents/skills/android-build-files.
+// by the release tooling) so release bumps don't dirty the tracked
+// build.gradle.kts.
 val versionProps = Properties().apply {
     val f = rootProject.file("version.properties")
     if (f.isFile) f.inputStream().use { load(it) }
 }
-
-apply(from = rootProject.file("../local-secrets.gradle"))
-
-fun localSecret(property: String, extract: String): String =
-    (extra["localSecretLiteral"] as groovy.lang.Closure<*>).call(property, extract) as String
 
 android {
     namespace = "com.connor.musevoice"
@@ -38,37 +33,9 @@ android {
             "SOURCE_HASH",
             "\"SRCHASH:" + providers.gradleProperty("app.sourceHash").getOrElse("dev") + "\""
         )
-        buildConfigField(
-            "String",
-            "API_BASE_URL",
-            "\"https://api.example.com\""
-        )
-        // Same /wear/voice token the watch app bakes in (sops
-        // api/voiceUploadToken); the endpoint accepts it for phone uploads
-        // too and the server dedupes on the clip UUID.
-        buildConfigField(
-            "String",
-            "WEAR_VOICE_TOKEN",
-            localSecret("voiceUploadToken", """["api"]["voiceUploadToken"]""")
-        )
-        // SMS proxy: result documents go to the assistant-results CouchDB
-        // database (Music Player's RemoteResults/ResultDocs pattern),
-        // same admin credentials.
-        buildConfigField(
-            "String",
-            "COUCH_URL",
-            "\"https://db.example.com\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_USER",
-            "\"connor\""
-        )
-        buildConfigField(
-            "String",
-            "COUCH_PASSWORD",
-            localSecret("couchPassword", """["couchdb"]["adminPassword"]""")
-        )
+        // No server addresses or credentials are baked into the build:
+        // the voice server and the results database are configured
+        // on-device in Settings (see ServerSettings.kt).
     }
 
     buildTypes {

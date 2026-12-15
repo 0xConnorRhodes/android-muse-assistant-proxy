@@ -2,6 +2,25 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Server settings move on-device: nothing personal is baked into the build
+<2026-12-15 Tue>
+
+The voice server address and upload token, and the results
+database address, name, username, and password, used to be
+compiled into the app from the build machine's secret store.
+They are now entered once in Settings (the new Voice server
+and Results database sections at the top of the screen) and
+stored on-device, the token and password Keystore-encrypted
+at rest. Until a section is filled in, its feature waits:
+recordings stay queued on the phone and are re-enqueued on
+every app open, and command results queue on-device and
+flush once the database is configured and reachable. A
+debug-only broadcast receiver lets the e2e scenarios write
+the same settings without driving the form. The app also
+leaves the monorepo it grew up in with this change: it now
+lives in its own repository, with the e2e harness under
+scripts/android-e2e/.
+
 * Default assistant survives app updates: regression checked, e2e guard added (v47)
 <2026-12-10 Thu>
 

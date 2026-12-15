@@ -40,12 +40,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -201,6 +204,67 @@ internal fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.titleLarge, color = Color.White)
+
+        // -- server settings --------------------------------------------
+        // Nothing about the servers is baked into the build: the voice
+        // upload server and the command-results database are entered
+        // here once and stored on-device (the secrets Keystore-encrypted
+        // at rest; see ServerSettings).
+        val serverSettings = remember { ServerSettings(context) }
+        var voiceUrl by remember { mutableStateOf(serverSettings.voiceUrl.value) }
+        var voiceToken by remember { mutableStateOf(serverSettings.voiceToken.value) }
+        var couchUrl by remember { mutableStateOf(serverSettings.couchUrl.value) }
+        var couchDb by remember { mutableStateOf(serverSettings.couchDbName.value) }
+        var couchUser by remember { mutableStateOf(serverSettings.couchUser.value) }
+        var couchPassword by remember { mutableStateOf(serverSettings.couchPassword.value) }
+        val voiceConfigured by serverSettings.voiceConfiguredFlow.collectAsState()
+        val couchConfigured by serverSettings.couchConfiguredFlow.collectAsState()
+
+        SectionTitle("Voice server")
+        Text(
+            if (voiceConfigured) "Configured — voice notes upload to the server below."
+            else "Not configured — voice notes stay on this phone until the server is set.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (voiceConfigured) Color(0xFF81C995) else Color(0xFFF28B82),
+        )
+        ServerField(voiceUrl, { voiceUrl = it }, "Server base URL")
+        ServerField(voiceToken, { voiceToken = it }, "Upload token", secret = true)
+        Button(
+            onClick = {
+                serverSettings.setVoiceUrl(voiceUrl)
+                serverSettings.setVoiceToken(voiceToken)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
+        ) {
+            Text("Save voice server")
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
+
+        SectionTitle("Results database")
+        Text(
+            if (couchConfigured) "Configured — command results publish to the database below."
+            else "Not configured — command results queue on this phone until the database is set.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (couchConfigured) Color(0xFF81C995) else Color(0xFFF28B82),
+        )
+        ServerField(couchUrl, { couchUrl = it }, "Database base URL")
+        ServerField(couchDb, { couchDb = it }, "Database name")
+        ServerField(couchUser, { couchUser = it }, "Username")
+        ServerField(couchPassword, { couchPassword = it }, "Password", secret = true)
+        Button(
+            onClick = {
+                serverSettings.setCouchUrl(couchUrl)
+                serverSettings.setCouchDbName(couchDb)
+                serverSettings.setCouchUser(couchUser)
+                serverSettings.setCouchPassword(couchPassword)
+            },
+            colors = ButtonDefaults.buttonColors(containerColor = ProxyRed),
+        ) {
+            Text("Save results database")
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
 
         // -- SMS permission --------------------------------------------
         SectionTitle("SMS permission")
@@ -395,6 +459,30 @@ internal fun SettingsScreen() {
 
         Spacer(Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun ServerField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    secret: Boolean = false,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text(label, color = Color.White.copy(alpha = 0.5f)) },
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.White),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = ProxyRed,
+            cursorColor = ProxyRed,
+            focusedContainerColor = Color.Transparent,
+            unfocusedContainerColor = Color.Transparent,
+        ),
+    )
 }
 
 @Composable

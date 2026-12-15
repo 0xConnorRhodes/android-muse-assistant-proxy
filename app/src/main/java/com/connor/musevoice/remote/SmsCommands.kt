@@ -346,7 +346,7 @@ object SmsCommands {
         // never be lost between "built" and "written".
         CommandStore.queueResult(ctx, doc.getString("_id"), doc.toString())
         CoroutineScope(Dispatchers.IO).launch {
-            val landed = runCatching { CouchHttp.putDoc(doc) }.getOrDefault(false)
+            val landed = runCatching { CouchHttp.putDoc(ctx, doc) }.getOrDefault(false)
             if (landed) CommandStore.removeQueuedDoc(ctx, doc.getString("_id"))
         }
     }

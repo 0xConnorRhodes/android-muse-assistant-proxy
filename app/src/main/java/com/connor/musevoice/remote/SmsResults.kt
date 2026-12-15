@@ -2,7 +2,7 @@ package com.connor.musevoice.remote
 
 import android.content.Context
 import android.os.Build
-import com.connor.musevoice.BuildConfig
+import com.connor.musevoice.ServerSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -14,7 +14,7 @@ import java.net.URLEncoder
 import java.time.Instant
 
 /**
- * The command-result document Winter reads from the assistant-results
+ * The command-result document Winter reads from the configured results
  * database (`sms:<command-id>`) to learn what actually happened to a
  * remote SMS command: the launcher's own delivery result only says the
  * broadcast was fired. Music Player's RemoteResults/ResultDocs pattern:
@@ -95,7 +95,7 @@ object RemoteResults {
     }
 
     suspend fun publishDoc(context: Context, doc: JSONObject): Boolean {
-        val landed = withContext(Dispatchers.IO) { CouchHttp.putDoc(doc) }
+        val landed = withContext(Dispatchers.IO) { CouchHttp.putDoc(context, doc) }
         if (!landed) {
             CommandStore.queueResult(context, doc.getString("_id"), doc.toString())
         }
@@ -107,7 +107,7 @@ object RemoteResults {
     suspend fun flushPending(context: Context) {
         for (pending in CommandStore.queuedDocs(context)) {
             val doc = runCatching { JSONObject(pending.docJson) }.getOrNull() ?: continue
-            if (CouchHttp.putDoc(doc)) {
+            if (CouchHttp.putDoc(context, doc)) {
                 CommandStore.removeQueuedDoc(context, pending.docId)
             }
         }
@@ -117,7 +117,7 @@ object RemoteResults {
 }
 
 /**
- * Minimal CouchDB client for assistant-results, following the Music
+ * Minimal CouchDB client for the configured results database, following the Music
  * Player CouchApi semantics on the app's existing HttpURLConnection
  * stack (no new dependency): reads the current _rev through
  * _all_docs?keys= (GET-by-id paths with %2F get mangled by the Caddy
@@ -126,7 +126,6 @@ object RemoteResults {
  */
 object CouchHttp {
 
-    private const val DB_NAME = "assistant-results"
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 20_000
 
@@ -135,33 +134,37 @@ object CouchHttp {
      *  pattern). Production always uses the null default. */
     internal var baseUrlOverride: String? = null
 
-    private fun base(): String =
-        (baseUrlOverride ?: BuildConfig.COUCH_URL).trimEnd('/') + "/" + DB_NAME
+    private fun base(settings: ServerSettings): String =
+        (baseUrlOverride ?: settings.couchUrl.value).trimEnd('/') + "/" + settings.couchDbName.value
 
-    private fun authHeader(): String {
-        val raw = BuildConfig.COUCH_USER + ":" + BuildConfig.COUCH_PASSWORD
+    private fun authHeader(settings: ServerSettings): String {
+        val raw = settings.couchUser.value + ":" + settings.couchPassword.value
         return "Basic " + android.util.Base64.encodeToString(raw.toByteArray(), android.util.Base64.NO_WRAP)
     }
 
     /** PUT a document, fetching its current _rev first and retrying once
-     *  on a 409. Returns true on success. */
-    fun putDoc(doc: JSONObject): Boolean {
+     *  on a 409. Returns true on success. While no results database is
+     *  configured there is nowhere to write: returns false and the
+     *  caller keeps the document queued on-device. */
+    fun putDoc(context: Context, doc: JSONObject): Boolean {
+        val settings = ServerSettings(context)
+        if (baseUrlOverride == null && !settings.couchConfigured()) return false
         val id = doc.getString("_id")
         val body = JSONObject(doc.toString())
         var attempt = 0
         while (attempt < 2) {
             attempt++
-            val rev = fetchRev(id)
+            val rev = fetchRev(settings, id)
             if (rev != null) body.put("_rev", rev) else body.remove("_rev")
-            val code = put(id, body)
+            val code = put(settings, id, body)
             if (code in 200..299) return true
             if (code != HttpURLConnection.HTTP_CONFLICT) return false
         }
         return false
     }
 
-    private fun fetchRev(id: String): String? {
-        val conn = open("${base()}/_all_docs") ?: return null
+    private fun fetchRev(settings: ServerSettings, id: String): String? {
+        val conn = open(settings, "${base(settings)}/_all_docs") ?: return null
         return try {
             conn.requestMethod = "POST"
             conn.doOutput = true
@@ -182,9 +185,9 @@ object CouchHttp {
         }
     }
 
-    private fun put(id: String, doc: JSONObject): Int {
+    private fun put(settings: ServerSettings, id: String, doc: JSONObject): Int {
         val encodedId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
-        val conn = open("${base()}/$encodedId") ?: return -1
+        val conn = open(settings, "${base(settings)}/$encodedId") ?: return -1
         return try {
             conn.requestMethod = "PUT"
             conn.doOutput = true
@@ -198,11 +201,11 @@ object CouchHttp {
         }
     }
 
-    private fun open(url: String): HttpURLConnection? = try {
+    private fun open(settings: ServerSettings, url: String): HttpURLConnection? = try {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = CONNECT_TIMEOUT_MS
         conn.readTimeout = READ_TIMEOUT_MS
-        conn.setRequestProperty("Authorization", authHeader())
+        conn.setRequestProperty("Authorization", authHeader(settings))
         conn
     } catch (_: Exception) {
         null

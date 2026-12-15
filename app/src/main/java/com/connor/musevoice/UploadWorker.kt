@@ -15,8 +15,9 @@ import java.net.URL
 import java.util.concurrent.TimeUnit
 
 /**
- * Uploads one queued clip to POST /wear/voice on the middleware —
- * the same endpoint the watch app uses, same token. The clip id goes
+ * Uploads one queued clip to POST /wear/voice on the voice server —
+ * configured in Settings (the endpoint the watch app uses too,
+ * with the same token). The clip id goes
  * up with the audio; the server dedupes on it, so a retry after an
  * ambiguous failure can never post the same message twice. When the
  * recording carries attachments (see Attachment.kt for the pending/
@@ -57,6 +58,11 @@ class UploadWorker(context: Context, params: WorkerParameters) :
         val clipId = inputData.getString(KEY_CLIP_ID) ?: return Result.failure()
         val file = ClipStore.fileFor(applicationContext, clipId)
         if (!file.isFile) return Result.success() // already uploaded and deleted
+        // No voice server configured yet: keep the clip queued on disk
+        // and stop without the failure notification. The app-open sweep
+        // re-enqueues pending clips, so this one goes out once the
+        // server is configured in Settings.
+        if (!ServerSettings(applicationContext).voiceConfigured()) return Result.failure()
 
         val code = try {
             postClip(applicationContext, clipId, file)
@@ -83,13 +89,14 @@ class UploadWorker(context: Context, params: WorkerParameters) :
 
     private fun postClip(context: Context, clipId: String, file: File): Int {
         val boundary = "musevoice-${System.currentTimeMillis()}"
-        val url = URL("${BuildConfig.API_BASE_URL}/wear/voice")
+        val settings = ServerSettings(context)
+        val url = URL("${settings.voiceUrl.value}/wear/voice")
         val conn = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 30_000
             readTimeout = 120_000
-            setRequestProperty("x-wear-token", BuildConfig.WEAR_VOICE_TOKEN)
+            setRequestProperty("x-wear-token", settings.voiceToken.value)
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         }
         val images = allAttachmentFiles(context, clipId)

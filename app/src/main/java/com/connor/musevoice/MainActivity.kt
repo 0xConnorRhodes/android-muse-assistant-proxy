@@ -260,6 +260,15 @@ class MainActivity : ComponentActivity() {
         // every app open).
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching { RemoteResults.flushPending(applicationContext) }
+            // Re-enqueue any voice clips still waiting to upload: a
+            // clip recorded before the voice server was configured has
+            // only this sweep to send it. The server dedupes on the
+            // clip id, so re-enqueueing a queued clip is harmless.
+            runCatching {
+                ClipStore.pendingClipIds(applicationContext).forEach { clipId ->
+                    UploadWorker.enqueue(applicationContext, clipId)
+                }
+            }
             runCatching { SmsCommands.sweepExpired(applicationContext) }
         }
         setContent { MuseVoiceScreen(activity = this) }
