@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Server settings move on-device: nothing personal is baked into the build
+* Server settings move on-device: nothing personal is baked into the build (v49)
 <2026-12-15 Tue>
 
 The voice server address and upload token, and the results
