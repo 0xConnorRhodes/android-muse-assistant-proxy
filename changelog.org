@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Minimum Android version lowered to 26 (Android 8)
+* Minimum Android version lowered to 26 (Android 8) (v50)
 <2026-12-16 Wed>
 
 minSdk was 30, but nothing in the app calls an API above 26
