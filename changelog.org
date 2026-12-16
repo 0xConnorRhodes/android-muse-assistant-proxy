@@ -2,6 +2,15 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Minimum Android version lowered to 26 (Android 8)
+<2026-12-16 Wed>
+
+minSdk was 30, but nothing in the app calls an API above 26
+(lint's NewApi check is clean at 26 and every dependency floors
+at 23 or below). The app now installs on Android 8 and up,
+matching Connor's other apps; verified running on an Android 10
+tablet (recording screen renders, mic records).
+
 * Server settings move on-device: nothing personal is baked into the build (v49)
 <2026-12-15 Tue>
 
