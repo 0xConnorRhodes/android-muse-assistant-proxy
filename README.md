@@ -78,4 +78,4 @@ library (`scripts/android-e2e/lib.sh`) documents the environment
 variables the scenarios take their server addresses and
 credentials from.
 
-See `changelog.org` for the version history.
+See `CHANGELOG.org` for the version history.
