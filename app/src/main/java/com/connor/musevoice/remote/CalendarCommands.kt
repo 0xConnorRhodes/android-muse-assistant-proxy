@@ -28,7 +28,7 @@ import java.time.ZoneId
  *
  * This is the sanctioned on-device route to Connor's WORK Google
  * Calendar (user@example.com): the work account is never
- * connected to Winter through Google directly.
+ * connected to the agent through Google directly.
  *
  * Every outcome ends in a result document (see [CalendarResultDocs])
  * with doc id `cal:<command-id>` in the same assistant-results database
@@ -45,7 +45,7 @@ object CalendarCommands {
     /** The `action` field value that routes a command here. */
     const val ACTION = "calendar_add"
 
-    /** Default calendar account and event timezone (Winter may omit both). */
+    /** Default calendar account and event timezone (the agent may omit both). */
     const val DEFAULT_ACCOUNT = "user@example.com"
     const val DEFAULT_TZ = "America/Chicago"
 

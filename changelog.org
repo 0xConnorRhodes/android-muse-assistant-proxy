@@ -3,7 +3,6 @@
 User-facing changes to the muse_voice phone app. Newest first.
 
 * Minimum Android version lowered to 26 (Android 8) (v50)
-<2026-12-16 Wed>
 
 minSdk was 30, but nothing in the app calls an API above 26
 (lint's NewApi check is clean at 26 and every dependency floors
@@ -12,7 +11,6 @@ matching Connor's other apps; verified running on an Android 10
 tablet (recording screen renders, mic records).
 
 * Server settings move on-device: nothing personal is baked into the build (v49)
-<2026-12-15 Tue>
 
 The voice server address and upload token, and the results
 database address, name, username, and password, used to be
@@ -31,7 +29,6 @@ lives in its own repository, with the e2e harness under
 scripts/android-e2e/.
 
 * Default assistant survives app updates: regression checked, e2e guard added (v47)
-<2026-12-10 Thu>
 
 Connor reported on 2026-12-08 that installing an update broke
 the power-button launch: Muse Voice stayed installed but the
@@ -68,7 +65,6 @@ VoiceInteractionService from, so the baseline failed before
 any update was installed.
 
 * E2e test sends are marked and routed to the syslog chat, never Connor's main chat (v44)
-<2026-12-10 Thu>
 
 A test of the sending capability is not a message for Connor. On
 2026-12-10 the review-packet e2e runs cycled real voice notes with
@@ -87,7 +83,6 @@ to the syslog side chat with an "E2E test:" prefix; unmarked uploads
 keep the exact historic wire format. Pinned by UploadWorkerBodyTest.
 
 * One tap attaches the newest camera roll photo
-<2026-12-09 Wed>
 
 The recording screen's button stack gains a fourth button under the
 reel picker: "Attach latest photo". One tap imports the most recently
@@ -109,7 +104,6 @@ attached the true newest roll photo, the note sent, and the photo
 landed on the receiving side.
 
 * SMS send confirmations show the contact name with the number (v26)
-<2026-12-04 Fri>
 
 A text to a number that is not on the no-ask list asks for
 confirmation before it sends, and that prompt used to show only
@@ -122,7 +116,6 @@ the send flow changed: no-ask numbers still send immediately
 and group/MMS requests still hand off to Google Messages.
 
 * Any number of camera photos can ride one voice note (v25)
-<2026-12-03 Thu>
 
 The recording screen's one-photo limit is gone: the Photo button
 stays available after a photo is attached, so another photo can be
@@ -146,7 +139,6 @@ screenshot-plus-photo updated for the always-available Photo
 button.
 
 * The waveform hides while a recording is paused
-<2026-12-03 Thu>
 
 The level meter is live audio feedback, so it belongs to the
 actively recording state only. Pausing a recording with the
@@ -160,7 +152,6 @@ waveform is visible while recording, absent while paused, and
 back after resume.
 
 * A screenshot and a camera photo can ride the same voice note (v24)
-<2026-12-03 Thu>
 
 The recording screen's one-attachment limit is gone: a camera photo
 and a screenshot can both be attached to the same note, one of each.
@@ -181,7 +172,6 @@ screenshot-attach and fold-posture updated for the per-kind button
 visibility.
 
 * Viewfinder preview now shows exactly what the photo will contain (v23)
-<2026-12-03 Thu>
 
 The camera viewfinder preview was zoomed in and cropped compared
 to the photo it produced. The preview filled the tall screen by
@@ -195,7 +185,6 @@ and the capture are pinned to the same frame shape so the two
 cannot drift apart. The captured photo itself is unchanged.
 
 * Two-finger tap pauses and resumes a recording (v22)
-<2026-12-03 Thu>
 
 While recording, a two-finger tap on the recording screen pauses:
 capture stops for real (MediaRecorder.pause), the red background
@@ -225,7 +214,6 @@ restarts it with the background red, and a send while paused still
 uploads the clip.
 
 * Screenshot attach opens the annotation editor; Back closes only the editor (v21)
-<2026-12-01 Tue>
 
 Tapping the screenshot button now captures, attaches, and opens
 the annotation editor on the screenshot at once. No extra tap on
@@ -254,7 +242,6 @@ auto-open in its primary and fallback legs; annotate-attach and
 back-discards still pass.
 
 * Show gate removed: every show launches again (v20)
-<2026-12-01 Tue>
 
 Revert to the pre-v16 behavior. Every onShow now launches the
 session UI, whatever its flags or arguments bundle.
@@ -283,7 +270,6 @@ other behavior are unchanged. The e2e assist-entry scenario
 now expects a show to launch the recorder.
 
 * Diagnostic build 2: record the full show args (v19)
-<2026-12-01 Tue>
 
 v18 got the ground truth on flags: the Pixel power hold sends
 flags=263, which is SHOW_WITH_ASSIST + SHOW_WITH_SCREENSHOT +
@@ -311,7 +297,6 @@ corner swipe once, then open the app and compare the three
 records.
 
 * Diagnostic build: record what each trigger actually sends (v18)
-<2026-12-01 Tue>
 
 v17 did not fix the power button on Connor's Pixel 9 Pro Fold,
 with all the settings confirmed correct: Muse Voice is the
@@ -336,7 +321,6 @@ the handle long-press, and the corner swipe, then open the app
 and read what each one sent.
 
 * Power button fix: push-to-talk wins over assist gesture (v17)
-<2026-12-01 Tue>
 
 v16 also blocked the power button on Pixel phones, because the
 power button long-press carries the gesture source bit too, along
@@ -350,7 +334,6 @@ the power press logs the combined source and the handle press
 logs "onShow dismissed".
 
 * Power button only: assist-gesture invocations ignored (v16)
-<2026-11-30 Mon>
 
 Muse Voice is the phone's default digital assistant, so the
 system assist gesture (long-pressing the gesture navigation
@@ -377,7 +360,6 @@ is a handle long-press expecting nothing and a power long-press
 expecting the recording screen.
 
 * Attach photos from the photo reel (v15)
-<2026-11-29 Sun>
 
 A new icon-only button sits in the recording screen's right-side
 button stack, directly under the screenshot button. Tapping it opens
@@ -410,7 +392,6 @@ on the receiving side; a second leg removes one via its X and only
 the other arrives; a third leg repeats the pick-and-send unfolded.
 
 * Camera photos saved with orientation baked in (v14)
-<2026-11-29 Sun>
 
 A photo taken in portrait used to arrive sideways everywhere the
 raw file was used: the annotation editor, the thumbnail, and the
@@ -442,7 +423,6 @@ host load failed its final discard leg on a missing logcat line;
 an immediate rerun passed every leg.
 
 * Tap the thumbnail to annotate (v13)
-<2026-11-29 Sun>
 
 The annotation editor from v12 no longer needs a long-press. A
 plain tap on the attached photo or screenshot thumbnail in the
@@ -462,7 +442,6 @@ the editor, Done returns with the attachment still there, X then
 deletes) and passes.
 
 * Draw on an attached photo or screenshot (v12)
-<2026-11-29 Sun>
 
 Long-pressing the attached photo or screenshot thumbnail in the
 bottom bar opens it full screen in an annotation editor. Drawing is
@@ -489,7 +468,6 @@ still pass, as do the unit tests including the new fit/mapping
 tests for AnnotationMath.
 
 * Recording survives rotation and fold/unfold (v11)
-<2026-11-28 Sat>
 
 Rotating the phone, or folding/unfolding it, mid-recording used to
 reset the recording to zero: the elapsed clock went back to 0:00 and
@@ -509,7 +487,6 @@ before and after the changes. Back pressed after a rotation still
 discards with nothing left behind.
 
 * Calendar permission asks instead of hiding in settings (v10)
-<2026-11-25 Tue>
 
 v9's calendar_add answered a missing calendar permission with a
 permission_missing receipt and nothing else — the first real command
@@ -532,8 +509,7 @@ Proven end to end on the emulator: permissions revoked, calendar_add
 -> permission_missing doc + notification in the shade, tapped the
 notification, answered the dialog, second command inserted.
 
-* Winter can put events on the work calendar (v9)
-<2026-11-24 Tue>
+* The agent can put events on the work calendar (v9)
 
 New remote command `calendar_add`: Muse sends the same kind of command
 JSON it already sends for texts, and the phone inserts the event into
@@ -541,7 +517,7 @@ Android's calendar provider, which syncs it up to the real calendar —
 including guest invitations, sent by Google like any other phone-made
 event. This is the on-device route to Connor's WORK calendar
 (user@example.com); the work account is never connected to
-Winter through Google directly.
+the agent through Google directly.
 
 The command carries title, start and end (local time + timezone, or
 epoch ms), optional location, description, and attendees, and the
@@ -560,7 +536,6 @@ event "TEST: proxy calendar insert", Sat 2026-11-28 07:30–07:45
 America/Chicago, provider event id 14720, no attendees.
 
 * Voice notes now arrive in the order you recorded them (v8)
-<2026-11-23 Mon>
 
 Before v8, each clip was transcribed and delivered on its own, so a
 short follow-up recorded right after a long message could reach the
@@ -578,7 +553,6 @@ never indefinitely.
 No visible change in the app itself.
 
 * App README with the new-phone setup steps
-<2026-11-23 Mon>
 
 The app now has a README.md with the setup steps for a new phone.
 Step 4 is the one that is easy to miss: the accessibility permission
@@ -590,7 +564,6 @@ button reports "Screenshot blocked". Confirmed on the Pixel on
 2026-11-23: granting it made screenshot attach work.
 
 * Screenshot is now ONE tap, no consent dialog ever (v7)
-<2026-11-23 Mon>
 
 The v6 screenshot flow used MediaProjection, and Android 14+ makes
 that consent single-use: every assistant session's first Screenshot
@@ -633,7 +606,6 @@ MediaProjection code, its foreground service, and its permissions
 are removed.
 
 * Photo and screenshot attachments on voice notes (v6)
-<2026-11-23 Mon>
 
 A voice note can now carry ONE visual attachment: a rear-camera photo
 or a screenshot of whatever is on screen. On the recording screen, two
@@ -687,7 +659,6 @@ path on mainframe (the API server app v6-side change, same
 day).
 
 * Renamed to Muse Assistant Proxy; remote SMS sending with approval policy
-<2026-11-19 Thu>
 
 The app is now Muse Assistant Proxy (launcher label and every
 user-visible string; the package is still com.connor.musevoice, so the
@@ -748,7 +719,6 @@ pin the policy routing, dedupe, part aggregation with raw codes, expiry,
 and the result-doc shape.
 
 * Playing media pauses while recording and resumes afterwards
-<2026-11-17 Tue>
 
 Recording now takes audio focus the standard way, mirroring Float
 Dictate: a transient, non-ducking AUDIOFOCUS_GAIN_TRANSIENT request
@@ -759,7 +729,6 @@ cap, a failed start, and activity teardown — so the paused media
 resumes when recording ends.
 
 * First version: voice messages to Muse from the phone
-<2026-11-17 Tue>
 
 The phone equivalent of the watch's Wear Voice app. Once Muse Voice
 is selected as the phone's default digital assistant (Settings, Apps,

@@ -120,7 +120,7 @@ class CalendarCommandsTest {
 
         exec(
             command(
-                extra = """"location":"D11","description":"from Winter",""" +
+                extra = """"location":"D11","description":"from the agent",""" +
                     """"timezone":"America/Chicago",""" +
                     """"attendees":[{"name":"Connor Rhodes","email":"user@example.com"}]""",
             ),
@@ -135,7 +135,7 @@ class CalendarCommandsTest {
         assertEquals("America/Chicago", ev.getAsString(CalendarContract.Events.EVENT_TIMEZONE))
         assertEquals("user@example.com", ev.getAsString(CalendarContract.Events.ORGANIZER))
         assertEquals("D11", ev.getAsString(CalendarContract.Events.EVENT_LOCATION))
-        assertEquals("from Winter", ev.getAsString(CalendarContract.Events.DESCRIPTION))
+        assertEquals("from the agent", ev.getAsString(CalendarContract.Events.DESCRIPTION))
 
         assertEquals(1, provider.attendees.size)
         val at = provider.attendees[0]

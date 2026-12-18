@@ -14,7 +14,7 @@ import java.net.URLEncoder
 import java.time.Instant
 
 /**
- * The command-result document Winter reads from the configured results
+ * The command-result document the agent reads from the configured results
  * database (`sms:<command-id>`) to learn what actually happened to a
  * remote SMS command: the launcher's own delivery result only says the
  * broadcast was fired. Music Player's RemoteResults/ResultDocs pattern:
