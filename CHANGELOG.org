@@ -2,6 +2,23 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Settings import for the voice server and results database
+
+First setup no longer means typing the server details by hand. The
+settings screen gains an Import settings section: pick a settings
+bundle file from the synced folder (or open one straight from the
+folder browser, which routes into the settings screen as a VIEW
+intent), see which sections it fills and which fields this app does
+not use, approve once, and every value lands through the same store
+the settings screen saves with - the upload token and the database
+password Keystore-encrypted exactly as if typed. Values are never
+displayed anywhere in the flow. A bundle addressed to another app is
+refused by name before any approval is offered, a malformed file
+shows the raw parse error, and unknown fields are reported as unused
+rather than silently dropped. The bundle format is generic across
+apps: JSON with the app id, a format version, and simple scalar
+fields keyed by stable names.
+
 * Minimum Android version lowered to 26 (Android 8) (v50)
 
 minSdk was 30, but nothing in the app calls an API above 26

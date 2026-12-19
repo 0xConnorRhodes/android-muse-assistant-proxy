@@ -79,15 +79,25 @@ import kotlinx.coroutines.withContext
  */
 class SettingsActivity : ComponentActivity() {
 
+    /** A settings bundle opened from the synced settings folder (a
+     *  VIEW intent for a JSON file): parked here for the import
+     *  section, which offers the one approval tap. */
+    private val pendingImportUri = androidx.compose.runtime.mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == android.content.Intent.ACTION_VIEW &&
+            intent.type == "application/json"
+        ) {
+            intent.data?.let { pendingImportUri.value = it.toString() }
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
             MuseProxyTheme {
-                SettingsScreen()
+                SettingsScreen(pendingImportUri = pendingImportUri.value)
             }
         }
     }
@@ -102,7 +112,7 @@ internal data class ContactNumber(
 )
 
 @Composable
-internal fun SettingsScreen() {
+internal fun SettingsScreen(pendingImportUri: String? = null) {
     val context = LocalContext.current
 
     fun granted(permission: String) =
@@ -219,6 +229,11 @@ internal fun SettingsScreen() {
         var couchPassword by remember { mutableStateOf(serverSettings.couchPassword.value) }
         val voiceConfigured by serverSettings.voiceConfiguredFlow.collectAsState()
         val couchConfigured by serverSettings.couchConfiguredFlow.collectAsState()
+
+        // -- settings import --------------------------------------------
+        // A settings bundle picked from the synced folder (or opened
+        // from it, routed here as a VIEW intent): one approval tap.
+        ImportSection(store = serverSettings, pendingUri = pendingImportUri)
 
         SectionTitle("Voice server")
         Text(

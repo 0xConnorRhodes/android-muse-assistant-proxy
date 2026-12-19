@@ -215,6 +215,16 @@
             android:name=".SettingsActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/AppTheme.Dark" />
+            android:theme="@style/AppTheme.Dark">
+            <!-- Settings import: a settings bundle (JSON) opened from
+                 the synced settings folder routes here; the import
+                 section offers one approval tap before anything is
+                 written. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
