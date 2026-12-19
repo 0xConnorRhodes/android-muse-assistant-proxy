@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Settings import for the voice server and results database
+* Settings import for the voice server and results database (v51)
 
 First setup no longer means typing the server details by hand. The
 settings screen gains an Import settings section: pick a settings
