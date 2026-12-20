@@ -1,3 +1,22 @@
+* Launcher icon on Android 7 and older, and the adb-import components name their real classes
+
+Android 7.x launchers cannot render the adaptive icon (it needs
+Android 8) and fell back to the system default image, so on older
+devices the launcher showed a generic icon. The five standard
+launcher densities (mipmap-mdpi through mipmap-xxxhdpi, 48 to 192
+px) now ship an ic_launcher.png rendered from the adaptive icon's
+own sources (the foreground vector over the launcher background
+color), so the launcher icon is the same composition on every
+Android version. scripts/gen-legacy-icons.py regenerates the
+bitmaps deterministically when the icon sources change; the
+adaptive icon itself is unchanged.
+
+Also fixes a v55 slip: the manifest named .data.AdbImportProvider
+and .data.AdbImportActivity, classes that do not exist (they live
+in the app's root package). Lint flagged both as MissingClass, and
+a provider entry whose class cannot be resolved makes the app fail
+at launch. The entries now name the real classes.
+
 * Settings import over ADB: the bundle applies from adb shell, gated like the in-app import (v55)
 
 The settings bundle the in-app import takes now also arrives over
