@@ -2,6 +2,24 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
+* Minimum Android version lowered to 24 (Android 7.0)
+
+minSdk was 26. Core library desugaring covers the java.time use in
+the calendar-add command's date parsing and the result-document
+timestamps, so no call site was rewritten. Notification channels are
+created only on Android 8+ (below that, notifications post with the
+pre-channel default priority); audio focus, contact search for the
+no-ask editor, and haptics use their pre-26 equivalents below
+Android 8 with the same behavior. Nothing changes on Android 8 and
+up. Lint is also fully clean for the first time: the SMS feature is
+declared as not requiring telephony hardware (WiFi-only tablets
+install fine) and the settings-import intent filter no longer trips
+the app-links check. Verified on the API 24 MediaPad itself
+(install, launch, recording screen, tap to stop and send) and on an
+API 24 emulator (calendar_add end to end: the java.time parse
+produced the correct epoch, the event inserted, and the result doc
+queued with its timestamp).
+
 * Settings import for the voice server and results database (v51)
 
 First setup no longer means typing the server details by hand. The

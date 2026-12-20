@@ -18,6 +18,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.util.Log
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -191,29 +192,55 @@ internal fun meterLevel(amplitude: Int): Float {
 internal object RecordFocus {
     private const val TAG = "MuseVoiceFocus"
 
-    internal val request: AudioFocusRequest by lazy {
-        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+    private val listener = AudioManager.OnAudioFocusChangeListener { }
+
+    @Volatile
+    private var cachedRequest: AudioFocusRequest? = null
+
+    // Lint cannot follow SDK_INT guards across function boundaries, so
+    // the API 26+ request builder is annotated at its declaration and
+    // only called from inside the guards in request()/abandon().
+    @RequiresApi(Build.VERSION_CODES.O)
+    internal fun request26(): AudioFocusRequest {
+        cachedRequest?.let { return it }
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
             )
-            .setOnAudioFocusChangeListener { }
+            .setOnAudioFocusChangeListener(listener)
             .build()
+        cachedRequest = request
+        return request
     }
 
     fun request(context: Context): Boolean {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val granted =
-            manager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.requestAudioFocus(request26()) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            } else {
+                @Suppress("DEPRECATION")
+                manager.requestAudioFocus(
+                    listener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                ) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+            }
         Log.i(TAG, "audio focus request granted=$granted")
         return granted
     }
 
     fun abandon(context: Context) {
         val manager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        manager.abandonAudioFocusRequest(request)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.abandonAudioFocusRequest(request26())
+        } else {
+            @Suppress("DEPRECATION")
+            manager.abandonAudioFocus(listener)
+        }
         Log.i(TAG, "audio focus abandoned")
     }
 }

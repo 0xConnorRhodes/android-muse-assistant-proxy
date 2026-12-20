@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         applicationId = "com.connor.musevoice"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
         versionCode = (versionProps.getProperty("versionCode") ?: "1").toInt()
         versionName = versionProps.getProperty("versionName") ?: "1"
@@ -47,6 +47,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // java.time (CalendarCommands date parsing, SmsResults timestamps)
+        // on API 24/25 via desugared jdk libs; API 26+ devices get the
+        // framework implementations.
+        isCoreLibraryDesugaringEnabled = true
     }
     kotlinOptions { jvmTarget = "17" }
 
@@ -90,6 +94,8 @@ dependencies {
     // Offline upload queue: clips are sent by WorkManager once a network
     // path exists, with retry/backoff.
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
 import android.provider.Settings
@@ -549,20 +550,37 @@ internal fun searchContacts(context: Context, query: String): List<ContactNumber
     val selection =
         "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} LIKE ? OR " +
         "${ContactsContract.CommonDataKinds.Phone.NUMBER} LIKE ?"
-    val bundle = android.os.Bundle().apply {
-        putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-        putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(like, like))
-        putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
-            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC")
-        putString(ContentResolver.QUERY_ARG_LIMIT, "60")
-    }
+    val sortOrder =
+        "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY} COLLATE NOCASE ASC"
     return try {
-        context.contentResolver.query(
-            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-            projection,
-            bundle,
-            null,
-        )?.use { cursor ->
+        // The Bundle query form is API 26+; below that the classic
+        // selection/args/sortOrder form expresses the same query minus
+        // the 60-row limit (a superset result, no behavior change on
+        // 26+).
+        val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val bundle = android.os.Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(like, like))
+                putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, sortOrder)
+                putString(ContentResolver.QUERY_ARG_LIMIT, "60")
+            }
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                bundle,
+                null,
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                projection,
+                selection,
+                arrayOf(like, like),
+                sortOrder,
+            )
+        }
+        cursor?.use { cursor ->
             val out = mutableListOf<ContactNumber>()
             val nameIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME_PRIMARY)
             val numberIdx = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)

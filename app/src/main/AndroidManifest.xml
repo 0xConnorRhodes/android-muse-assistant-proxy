@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Haptic cues on record start / tap to stop (normal permission, no prompt). -->
@@ -32,6 +33,9 @@
          contact list + subscription names shown on the settings screen.
          Both dangerous, both requested from the settings screen. -->
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- The proxy SMS feature is phone-only hardware; WiFi-only tablets
+         (the MediaPad) install fine with the feature marked not required. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Calendar proxy (the calendar_add remote command): inserts events
@@ -220,7 +224,7 @@
                  the synced settings folder routes here; the import
                  section offers one approval tap before anything is
                  written. -->
-            <intent-filter>
+            <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/json" />

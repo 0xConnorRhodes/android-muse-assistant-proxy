@@ -13,13 +13,17 @@ import org.robolectric.RobolectricTestRunner
  * recording and resumes when it ends. Must stay GAIN_TRANSIENT; the
  * ducking variant (GAIN_TRANSIENT_MAY_DUCK) would only lower the
  * volume instead of pausing.
+ *
+ * The API 26+ request object is pinned directly; the pre-26 fallback
+ * pins the same hint at its call site in RecordFocus (both branches
+ * pass AUDIOFOCUS_GAIN_TRANSIENT, non-ducking by definition).
  */
 @RunWith(RobolectricTestRunner::class)
 class RecordFocusTest {
 
     @Test
     fun requestIsTransientAndNonDucking() {
-        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, RecordFocus.request.focusGain)
+        assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT, RecordFocus.request26().focusGain)
     }
 
     @Test

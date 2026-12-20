@@ -1,6 +1,7 @@
 package com.connor.musevoice
 
 import android.content.Context
+import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
@@ -89,21 +90,25 @@ internal object Haptics {
             "MuseVoiceHaptics",
             "$label: waveform=${pattern.waveformTimings().toList()}",
         )
-        val effect = if (pattern.pulses == 1) {
-            VibrationEffect.createOneShot(pattern.lengthMs, VibrationEffect.DEFAULT_AMPLITUDE)
-        } else {
-            VibrationEffect.createWaveform(pattern.waveformTimings(), -1)
-        }
-        vibrate(context, effect)
-    }
-
-    private fun vibrate(context: Context, effect: VibrationEffect) {
         try {
             @Suppress("DEPRECATION")
             val vibrator = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 ?: return
             if (!vibrator.hasVibrator()) return
-            vibrator.vibrate(effect)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val effect = if (pattern.pulses == 1) {
+                    VibrationEffect.createOneShot(pattern.lengthMs, VibrationEffect.DEFAULT_AMPLITUDE)
+                } else {
+                    VibrationEffect.createWaveform(pattern.waveformTimings(), -1)
+                }
+                vibrator.vibrate(effect)
+            } else {
+                // Pre-channel-era fallback with the same semantics: the
+                // deprecated vibrate(long[]) reads the same alternating
+                // off/on timing array as createWaveform, -1 plays once.
+                if (pattern.pulses == 1) vibrator.vibrate(pattern.lengthMs)
+                else vibrator.vibrate(pattern.waveformTimings(), -1)
+            }
         } catch (_: Exception) {
             // Haptics are a cue, never a blocker: a missing or failed
             // vibrator must not affect recording or sending.
