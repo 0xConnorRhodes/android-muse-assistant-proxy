@@ -2,7 +2,7 @@
 
 User-facing changes to the muse_voice phone app. Newest first.
 
-* Minimum Android version lowered to 24 (Android 7.0)
+* Minimum Android version lowered to 24 (Android 7.0) (v52)
 
 minSdk was 26. Core library desugaring covers the java.time use in
 the calendar-add command's date parsing and the result-document
