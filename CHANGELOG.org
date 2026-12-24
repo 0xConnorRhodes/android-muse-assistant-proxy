@@ -90,7 +90,7 @@ fields keyed by stable names.
 minSdk was 30, but nothing in the app calls an API above 26
 (lint's NewApi check is clean at 26 and every dependency floors
 at 23 or below). The app now installs on Android 8 and up,
-matching Connor's other apps; verified running on an Android 10
+matching the other apps; verified running on an Android 10
 tablet (recording screen renders, mic records).
 
 * Server settings move on-device: nothing personal is baked into the build (v49)
@@ -113,9 +113,9 @@ scripts/android-e2e/.
 
 * Default assistant survives app updates: regression checked, e2e guard added (v47)
 
-Connor reported on 2026-12-08 that installing an update broke
+On 2026-12-08, installing an update broke
 the power-button launch: Muse Voice stayed installed but the
-long-press stopped working until he re-picked Muse Voice as
+long-press stopped working until Muse Voice was re-picked as
 the default assistant in Settings. The investigation found no
 app defect. The assistant declarations (the
 VoiceInteractionService, its session and recognition services,
@@ -147,11 +147,11 @@ stopped state the system will not bind a
 VoiceInteractionService from, so the baseline failed before
 any update was installed.
 
-* E2e test sends are marked and routed to the syslog chat, never Connor's main chat (v44)
+* E2e test sends are marked and routed to the syslog chat, never the main chat (v44)
 
-A test of the sending capability is not a message for Connor. On
+A test of the sending capability is not a message for the main chat. On
 2026-12-10 the review-packet e2e runs cycled real voice notes with
-photo attachments through his main chat all morning, unlabeled. The
+photo attachments through the main chat all morning, unlabeled. The
 fix is at the source: while the marker file =files/e2e_test_mode=
 exists (fresh; a marker older than 6h is ignored so a scenario killed
 before its cleanup can never mark a real recording), UploadWorker adds
@@ -331,7 +331,7 @@ session UI, whatever its flags or arguments bundle.
 
 Why: v16-v18 tried to admit only the power-button hold and
 dismiss gesture shows. v19 recorded the full onShow arguments
-on Connor's foldable phone, and the two identified records
+on the foldable phone, and the two identified records
 are indistinguishable. The power-button hold (2026-12-01
 10:45:35) and the handle long-press (2026-12-01 10:38:57) both
 arrive as flags=263 (SHOW_WITH_ASSIST + SHOW_WITH_SCREENSHOT +
@@ -381,7 +381,7 @@ records.
 
 * Diagnostic build: record what each trigger actually sends (v18)
 
-v17 did not fix the power button on Connor's foldable phone,
+v17 did not fix the power button on the foldable phone,
 with all the settings confirmed correct: Muse Voice is the
 default digital assistant, the latest version is installed, and
 "Press and hold power button" is set to Digital assistant. The
@@ -479,7 +479,7 @@ the other arrives; a third leg repeats the pick-and-send unfolded.
 A photo taken in portrait used to arrive sideways everywhere the
 raw file was used: the annotation editor, the thumbnail, and the
 delivered attachment. The camera saved the sensor's landscape frame
-(4000x3000 in Connor's example) with the rotation recorded only in
+(4000x3000 in the example) with the rotation recorded only in
 the EXIF orientation tag (6), and consumers that decode the pixels
 without applying EXIF showed it rotated 90 degrees to the left.
 
@@ -573,8 +573,8 @@ discards with nothing left behind.
 
 v9's calendar_add answered a missing calendar permission with a
 permission_missing receipt and nothing else — the first real command
-(2026-11-24, foldable phone) died quietly and Connor had to grant
-the permission by hand in Settings. Now the phone asks.
+(2026-11-24, foldable phone) died quietly and the permission had to
+be granted by hand in Settings. Now the phone asks.
 
 The settings screen asks for both calendar permissions the moment it
 opens, no button tap first (after a "don't ask again" denial, the
@@ -598,7 +598,7 @@ New remote command `calendar_add`: Muse sends the same kind of command
 JSON it already sends for texts, and the phone inserts the event into
 Android's calendar provider, which syncs it up to the real calendar —
 including guest invitations, sent by Google like any other phone-made
-event. This is the on-device route to Connor's WORK calendar
+event. This is the on-device route to the WORK calendar
 (user@example.com); the work account is never connected to
 the agent through Google directly.
 
@@ -612,7 +612,7 @@ another calendar, and missing permissions report `permission_missing`.
 A repeated command_id never inserts a second event.
 
 The settings screen gained a Calendar permission section with a grant
-button (both calendar permissions are requested there, once).
+button (both calendar permissions are granted there, once).
 
 Proven end to end on the phone against the real work calendar:
 event "TEST: proxy calendar insert", Sat 2026-11-28 07:30–07:45
@@ -772,8 +772,8 @@ Every command lands in the assistant-results CouchDB database
 and flushed later when offline): status lifecycle received ->
 awaiting_confirmation -> sent | failed | declined | expired, plus
 handed_off for group texts and MMS/attachment requests, which are
-NEVER sent by the app — they open Google Messages pre-filled so Connor
-sends there himself. Long messages go out as multipart with per-part
+NEVER sent by the app — they open Google Messages pre-filled and the
+send happens there. Long messages go out as multipart with per-part
 sent intents; the send counts as sent only when every part reports
 RESULT_OK, and raw SmsManager result codes (RESULT_OK, 1 GENERIC
 FAILURE, 2 RADIO_OFF, 3 NULL_PDU, 4 NO_SERVICE) are stored and shown
