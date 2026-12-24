@@ -125,7 +125,7 @@ touches the assistant role, and updates install with the same
 signing and a rising version code.
 
 The new assist-survives-update e2e scenario proves the current
-build end to end on the Pixel 8a: with Muse Voice as the
+build end to end on the phone: with Muse Voice as the
 default assistant (ASSISTANT role holder, secure
 voice_interaction_service and assistant settings, the
 voiceinteraction service component), the assist invocation
@@ -182,7 +182,7 @@ and the _ID DESC tiebreak decides — the newest insert wins, which is
 what the picker grid shows. Verified by the LatestRollImageTest unit
 tests and the new latest-photo e2e scenario (one tap, exactly the
 seeded newest photo attached and delivered, picker still opens,
-unfolded layout checked), and exercised on the Pixel 8a: one tap
+unfolded layout checked), and exercised on the phone: one tap
 attached the true newest roll photo, the note sent, and the photo
 landed on the receiving side.
 
@@ -331,7 +331,7 @@ session UI, whatever its flags or arguments bundle.
 
 Why: v16-v18 tried to admit only the power-button hold and
 dismiss gesture shows. v19 recorded the full onShow arguments
-on Connor's Pixel 9 Pro Fold, and the two identified records
+on Connor's foldable phone, and the two identified records
 are indistinguishable. The power-button hold (2026-12-01
 10:45:35) and the handle long-press (2026-12-01 10:38:57) both
 arrive as flags=263 (SHOW_WITH_ASSIST + SHOW_WITH_SCREENSHOT +
@@ -381,7 +381,7 @@ records.
 
 * Diagnostic build: record what each trigger actually sends (v18)
 
-v17 did not fix the power button on Connor's Pixel 9 Pro Fold,
+v17 did not fix the power button on Connor's foldable phone,
 with all the settings confirmed correct: Muse Voice is the
 default digital assistant, the latest version is installed, and
 "Press and hold power button" is set to Digital assistant. The
@@ -573,7 +573,7 @@ discards with nothing left behind.
 
 v9's calendar_add answered a missing calendar permission with a
 permission_missing receipt and nothing else — the first real command
-(2026-11-24, Pixel 9 Pro Fold) died quietly and Connor had to grant
+(2026-11-24, foldable phone) died quietly and Connor had to grant
 the permission by hand in Settings. Now the phone asks.
 
 The settings screen asks for both calendar permissions the moment it
@@ -614,7 +614,7 @@ A repeated command_id never inserts a second event.
 The settings screen gained a Calendar permission section with a grant
 button (both calendar permissions are requested there, once).
 
-Proven end to end on the Pixel 8a against the real work calendar:
+Proven end to end on the phone against the real work calendar:
 event "TEST: proxy calendar insert", Sat 2026-11-28 07:30–07:45
 America/Chicago, provider event id 14720, no attendees.
 
