@@ -1,4 +1,4 @@
-* Launcher icon on Android 7 and older, and the adb-import components name their real classes (v57)
+* Launcher icon on Android 7 and older, and the adb-import components name their real classes (v58)
 
 Android 7.x launchers cannot render the adaptive icon (it needs
 Android 8) and fell back to the system default image, so on older
