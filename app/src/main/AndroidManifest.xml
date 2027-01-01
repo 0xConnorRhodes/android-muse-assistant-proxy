@@ -49,6 +49,7 @@
          is WorkManager's job (it carries its own boot reschedule receiver). -->
 
     <application
+        android:name=".MuseVoiceApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

@@ -128,6 +128,19 @@ nix-shell --run './gradlew :app:assembleDebug'
 nix-shell --run './gradlew :app:testDebugUnitTest'
 ```
 
+## TLS on old Android
+
+Below Android 10 the app replaces the platform TLS stack in process:
+the Conscrypt security provider plus a trust manager built from a
+bundled copy of the Mozilla root CA set
+(`app/src/main/assets/tls/mozilla-roots.pem`). Android 7 to 9 need
+both: their platform stack cannot negotiate current ECDSA server
+certificates and their root store lacks current roots. On Android 10
+and newer the platform stack is used exactly as before (see
+`data/Tls.kt`). Refresh the bundled roots with
+`scripts/refresh-mozilla-roots.sh`; provenance and the refresh
+procedure are documented in `docs/bundled-tls-roots.md`.
+
 End-to-end scenarios live in `scripts/android-e2e/`; each
 scenario's header says what it needs on the host, and the shared
 library (`scripts/android-e2e/lib.sh`) documents the environment

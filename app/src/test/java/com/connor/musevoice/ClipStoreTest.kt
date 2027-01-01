@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 
-/** Clip file layout: pending dir, uuid naming, ogg listing (e2e relies on it). */
+/** Clip file layout: pending dir, uuid naming, clip-container listing (e2e relies on it). */
 @RunWith(RobolectricTestRunner::class)
 class ClipStoreTest {
 
@@ -19,23 +19,33 @@ class ClipStoreTest {
     @Test
     fun fileLivesInPendingDirWithUuidName() {
         val clipId = ClipStore.newClipId()
-        val file = ClipStore.fileFor(context, clipId)
+        val file = ClipStore.fileFor(context, clipId, "ogg")
         assertEquals("pending", file.parentFile?.name)
         assertEquals("$clipId.ogg", file.name)
         assertEquals(clipId, file.nameWithoutExtension)
     }
 
     @Test
-    fun pendingClipIdsListsOggFilesOnly() {
+    fun fileForFindsTheContainerThatRecordedTheClip() {
+        val clipId = ClipStore.newClipId()
+        ClipStore.fileFor(context, clipId, "m4a").writeBytes(byteArrayOf(1))
+        assertEquals("$clipId.m4a", ClipStore.fileFor(context, clipId)?.name)
+        // No file on disk for the id: the reader form returns null.
+        assertNull(ClipStore.fileFor(context, ClipStore.newClipId()))
+    }
+
+    @Test
+    fun pendingClipIdsListsClipContainerFilesOnly() {
         val dir = ClipStore.pendingDir(context)
         dir.listFiles()?.forEach { it.delete() }
         File(dir, "aaa.ogg").writeBytes(byteArrayOf(1))
-        File(dir, "bbb.ogg").writeBytes(byteArrayOf(2))
+        File(dir, "bbb.m4a").writeBytes(byteArrayOf(2))
         File(dir, "note.txt").writeBytes(byteArrayOf(3))
 
         val ids = ClipStore.pendingClipIds(context)
-        assertTrue("aaa.ogg" in ids.map { ClipStore.fileFor(context, it).name })
         assertEquals(setOf("aaa", "bbb"), ids.toSet())
+        assertEquals("aaa.ogg", ClipStore.fileFor(context, "aaa")?.name)
+        assertEquals("bbb.m4a", ClipStore.fileFor(context, "bbb")?.name)
     }
 
     @Test

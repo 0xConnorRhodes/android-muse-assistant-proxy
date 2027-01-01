@@ -28,9 +28,16 @@ class UploadWorkerBodyTest {
         }
     }
 
+    /** A clip file with an exact name: the multipart filename is now
+     *  the file's own name, so the assertions need it deterministic. */
+    private fun clipFile(name: String, bytes: ByteArray = "AUDIO".toByteArray()): File {
+        val dir = java.nio.file.Files.createTempDirectory("clipbody").toFile()
+        return File(dir, name).apply { writeBytes(bytes) }
+    }
+
     @Test
     fun audioOnlyBodyHasClipIdSourceAndAudio() {
-        val audio = File.createTempFile("clip", ".ogg").apply { writeBytes("AUDIO".toByteArray()) }
+        val audio = clipFile("clip-1.ogg")
         val body = String(
             UploadWorker.buildMultipartBody("musevoice-boundary", "clip-1", audio, null),
             Charsets.UTF_8,
@@ -41,6 +48,21 @@ class UploadWorkerBodyTest {
         assertTrue("filename=\"clip-1.ogg\"" in body)
         assertTrue("Content-Type: audio/ogg" in body)
         assertTrue(body.trimEnd().endsWith("--musevoice-boundary--"))
+        audio.delete()
+    }
+
+    @Test
+    fun aacClipTravelsUnderItsOwnExtension() {
+        val audio = clipFile("clip-2.m4a")
+        val body = String(
+            UploadWorker.buildMultipartBody("musevoice-boundary", "clip-2", audio, null),
+            Charsets.UTF_8,
+        )
+        // The transcription API demuxes by filename extension, so the
+        // AAC container must not travel as .ogg.
+        assertTrue("filename=\"clip-2.m4a\"" in body)
+        assertTrue("Content-Type: audio/mp4" in body)
+        assertFalse("Content-Type: audio/ogg" in body)
         audio.delete()
     }
 

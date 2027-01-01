@@ -102,6 +102,20 @@ import java.io.File
 /** Longest single recording; at the cap the clip auto-stops and sends. */
 const val MAX_RECORD_MS = 600_000
 
+/**
+ * One MediaRecorder container/encoder combination a recording may use,
+ * in the order startRecording tries them. OGG/Opus ships 32 kbps mono
+ * 16 kHz as always; the AAC fallback takes 64 kbps (AAC at 16 kHz wants
+ * more headroom than Opus for the same speech quality) and pins mono
+ * explicitly.
+ */
+internal data class RecorderFormat(
+    val outputFormat: Int,
+    val audioEncoder: Int,
+    val bitRate: Int,
+    val audioChannels: Int?,
+)
+
 /** Recording screen background (the watch's red). */
 internal val RecordingRed = Color(0xFF8E1F1F)
 
@@ -327,43 +341,72 @@ class MainActivity : ComponentActivity() {
      */
     fun startRecording(onError: (String) -> Unit): String? {
         val clipId = ClipStore.newClipId()
-        val file = ClipStore.fileFor(this, clipId)
         // The clip's record-time stamp: captured once, at the moment
         // recording starts, persisted with the clip, and sent on every
         // upload attempt so the server can deliver in record order.
         var recordedAtMs = 0L
-        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(this)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
+        var running: MediaRecorder? = null
+        var recordedFile: File? = null
+        var failure: Exception? = null
+        // OGG/Opus first (the container the phone and the watch send);
+        // some OEM Android 7 media frameworks reject the OGG output
+        // format outright (the tablet: "Invalid output format" from
+        // setOutputFormat), so fall back to AAC in MPEG_4 (.m4a), which
+        // every API 24+ encoder supports and the transcription endpoint
+        // accepts by its file extension. The fallback reuses the same
+        // recorder flow; nothing is relaxed about the encoding.
+        val formats = listOf(
+            "ogg" to RecorderFormat(
+                MediaRecorder.OutputFormat.OGG, MediaRecorder.AudioEncoder.OPUS,
+                32_000, null,
+            ),
+            "m4a" to RecorderFormat(
+                MediaRecorder.OutputFormat.MPEG_4, MediaRecorder.AudioEncoder.AAC,
+                64_000, 1,
+            ),
+        )
+        for ((extension, format) in formats) {
+            val file = ClipStore.fileFor(this, clipId, extension)
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(this)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            try {
+                rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                rec.setOutputFormat(format.outputFormat)
+                rec.setAudioEncoder(format.audioEncoder)
+                rec.setAudioEncodingBitRate(format.bitRate)
+                rec.setAudioSamplingRate(16_000)
+                if (format.audioChannels != null) rec.setAudioChannels(format.audioChannels)
+                rec.setMaxDuration(MAX_RECORD_MS)
+                rec.setOutputFile(file.absolutePath)
+                rec.prepare()
+                // Take audio focus so playing media pauses while recording
+                // (Float Dictate's pattern); if the start fails below, the
+                // catch gives it straight back.
+                RecordFocus.request(this)
+                recordedAtMs = System.currentTimeMillis()
+                rec.start()
+                running = rec
+                recordedFile = file
+                break
+            } catch (e: Exception) {
+                rec.release()
+                file.delete()
+                RecordFocus.abandon(this)
+                failure = e
+            }
         }
-        try {
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            // OGG/Opus: Groq does not accept the AMR formats.
-            rec.setOutputFormat(MediaRecorder.OutputFormat.OGG)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
-            rec.setAudioEncodingBitRate(32_000)
-            rec.setAudioSamplingRate(16_000)
-            rec.setMaxDuration(MAX_RECORD_MS)
-            rec.setOutputFile(file.absolutePath)
-            rec.prepare()
-            // Take audio focus so playing media pauses while recording
-            // (Float Dictate's pattern); if the start fails below, the
-            // catch gives it straight back.
-            RecordFocus.request(this)
-            recordedAtMs = System.currentTimeMillis()
-            rec.start()
-        } catch (e: Exception) {
-            rec.release()
-            file.delete()
-            RecordFocus.abandon(this)
+        if (running == null || recordedFile == null) {
+            Log.e("MuseVoice", "startRecordingFailed", failure)
             onError("Could not start recording")
             return null
         }
-        recorder = rec
+        recorder = running
         currentClipId = clipId
-        currentFile = file
+        currentFile = recordedFile
         ClipStore.stampRecordedAt(this, clipId, recordedAtMs)
         // Ready cue: the recorder is actually running, so Connor can
         // start dictating without looking. This is the one place
@@ -580,8 +623,12 @@ private fun MuseVoiceScreen(activity: MainActivity) {
         paused = false
         levels = List(METER_BARS) { 0f }
         clipId = activity.startRecording { msg -> state = UiState.Error(msg) }
+        // Only a live recorder turns the screen into the recording
+        // state: the onError callback has already set Error when the
+        // start failed, and overwriting it here would sit forever on a
+        // frozen Recording screen (the v58 tablet bug).
         recorderLive = clipId != null
-        state = UiState.Recording
+        if (clipId != null) state = UiState.Recording
         activity.setMaxDurationListener {
             // Cap reached: send what we have, without the tap cue.
             finishRecording(fromTap = false)

@@ -56,8 +56,7 @@ class UploadWorker(context: Context, params: WorkerParameters) :
 
     override suspend fun doWork(): Result {
         val clipId = inputData.getString(KEY_CLIP_ID) ?: return Result.failure()
-        val file = ClipStore.fileFor(applicationContext, clipId)
-        if (!file.isFile) return Result.success() // already uploaded and deleted
+        val file = ClipStore.fileFor(applicationContext, clipId) ?: return Result.success()
         // No voice server configured yet: keep the clip queued on disk
         // and stop without the failure notification. The app-open sweep
         // re-enqueues pending clips, so this one goes out once the
@@ -150,6 +149,15 @@ class UploadWorker(context: Context, params: WorkerParameters) :
             else -> Outcome.RETRY
         }
 
+        /** The wire content type for a clip part, by the file's own
+         * extension (see buildMultipartBody). */
+        internal fun audioContentType(fileName: String): String = when (
+            fileName.substringAfterLast('.', "")
+        ) {
+            "m4a", "mp4" -> "audio/mp4"
+            else -> "audio/ogg"
+        }
+
         /**
          * The exact multipart body POSTed to /wear/voice: clip_id,
          * source=phone, the audio, and — when one exists — the
@@ -204,9 +212,14 @@ class UploadWorker(context: Context, params: WorkerParameters) :
                 line("")
                 line(recordedAtMs.toString())
             }
+            val name = audio.name
+            // The filename travels with its real container extension:
+            // the server hands the filename to the transcription API,
+            // which demuxes by extension, so an AAC clip recorded as
+            // .m4a must not travel as .ogg.
             line("--$boundary")
-            line("Content-Disposition: form-data; name=\"file\"; filename=\"$clipId.ogg\"")
-            line("Content-Type: audio/ogg")
+            line("Content-Disposition: form-data; name=\"file\"; filename=\"$name\"")
+            line("Content-Type: ${audioContentType(name)}")
             line("")
             audio.inputStream().use { it.copyTo(out) }
             out.write("\r\n".toByteArray(Charsets.UTF_8))

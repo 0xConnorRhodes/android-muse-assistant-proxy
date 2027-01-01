@@ -78,7 +78,7 @@ send_and_wait_clear() { # CLIPID
     [ "$cleared" = 1 ] || { echo "e2e: FAIL - pending clip $1 never cleared (server did not accept)" >&2; exit 1; }
 }
 
-server_files() { # CLIPID - lists receiving-side files for the clip, via mainframe ssh
+server_files() { # CLIPID - lists receiving-side files for the clip, via ssh on the API host
     ssh -o BatchMode=yes -o ConnectTimeout=10 m "ls $IMG_DIR" 2>/dev/null | grep "^$1" || true
 }
 

@@ -1,3 +1,24 @@
+* Recording now works on tablets whose recorder rejects OGG, and uploads survive the server's new certificate (v59)
+
+On some Android 7 devices the system recorder refuses the OGG/Opus
+format outright, so a recording never started and the screen sat on a
+frozen timer with no error. The app now falls back to AAC in an MPEG 4
+container (.m4a) when the device refuses OGG, sends that file under
+its real name, and shows an error message instead of a frozen screen
+if no usable recorder format exists. Devices that always recorded
+OGG/Opus are unchanged.
+
+Uploads and the results database connection from Android 7 to 9 also
+failed at the TLS handshake since the server's edge certificate
+renewed as ECDSA P-384 on 2026-12-31 (the platform stack on those
+levels cannot negotiate it, and its root store lacks current root
+CAs). The app now bundles the Conscrypt TLS library and the Mozilla
+root CA set, installed at startup only below Android 10, so Android
+10 and newer keep the platform TLS stack untouched. Nothing disables
+certificate or hostname verification. The bundled roots refresh with
+scripts/refresh-mozilla-roots.sh, documented in
+docs/bundled-tls-roots.md.
+
 * Launcher icon on Android 7 and older, and the adb-import components name their real classes (v58)
 
 Android 7.x launchers cannot render the adaptive icon (it needs
@@ -738,7 +759,7 @@ clip id on disk), so every retry carries both, and the file is deleted
 only when the server accepts. Nothing touches the phone gallery; the
 image lives app-private until the send succeeds. The middleware now
 accepts the image part and hands Muse the transcript plus the image's
-path on mainframe (the API server app v6-side change, same
+path on the API host (the API server app v6-side change, same
 day).
 
 * Renamed to Muse Assistant Proxy; remote SMS sending with approval policy

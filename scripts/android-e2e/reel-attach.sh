@@ -3,7 +3,7 @@
 # photo picker in multi-select; picked photos are copied into the pending
 # dir at pick time as extra attachments on top of any primary; every
 # thumbnail has its own X; sending delivers EVERY attached photo to the
-# receiving side (mainframe /tmp/assistant-voice/<clip>.jpg,
+# receiving side (/tmp/assistant-voice/<clip>.jpg on the API host,
 # <clip>-2.jpg, ...), proven by listing that dir over ssh after the
 # pending dir on the phone clears (server accepted the upload).
 # Leg 1: pick two, send, both arrive. Leg 2: pick two, X removes one,
@@ -133,7 +133,7 @@ send_and_wait_clear() {
     [ "$cleared" = 1 ] || { echo "e2e: FAIL - pending clip never cleared (server did not accept)" >&2; exit 1; }
 }
 
-server_files() { # CLIPID - lists receiving-side files for the clip, via mainframe ssh
+server_files() { # CLIPID - lists receiving-side files for the clip, via ssh on the API host
     ssh -o BatchMode=yes -o ConnectTimeout=10 m "ls $IMG_DIR" 2>/dev/null | grep "^$1" || true
 }
 
